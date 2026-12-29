@@ -245,6 +245,8 @@ dengan satu akun Muse nyata yang login (data akun ada di perangkat, tidak pernah
 **Belum diverifikasi dengan akun nyata / end-to-end:** login Meta lewat popup/SSO (sesi disiapkan
 manual), kartu izin nyata yang tertunda sampai klik Izinkan/Tolak benar-benar mengubah halaman, pengiriman
 pesan chat nyata sampai muncul di log, file chooser, dialog izin kamera/mikrofon, unduhan situs, purge
-profil setelah proses dimatikan, dan rotasi layar sesi. Rilis v1.0.2 (versionCode 3) sudah terbit dan
-`update.json` di URL `latest` cocok dengan arsip lokal; update online dari perangkat belum diuji ulang
-untuk v1.0.2 (emulator dipertahankan memakai build debug berisi sesi nyata).
+profil setelah proses dimatikan, dan rotasi layar sesi. Rilis v1.0.3 (versionCode 4, saldo token
+realtime) sudah terbit lewat `scripts/release.ps1`: APK SHA-256 `4EE6C16E3C3315E1CB3D516456ADD92349F53BC230E6A494CE8454C7297F406D`,
+`update.json` SHA-256 `B2FE62A9A919AD73A26790D26778CF73F024D720EB07D0921A7E582FEC645B0E`; aset `update.json`
+dan APK di URL `latest` sudah dicek cocok dengan arsip lokal `dist/v1.0.3/`. Update online dari perangkat
+belum diuji ulang untuk v1.0.2/v1.0.3 (emulator dipertahankan memakai build debug berisi sesi nyata).
