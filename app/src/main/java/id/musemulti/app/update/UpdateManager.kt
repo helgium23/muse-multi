@@ -293,6 +293,17 @@ class UpdateManager(
         return launchInstaller(st.info)
     }
 
+    /**
+     * Re-opens the system "install unknown apps" screen from [UpdateState.AwaitingInstallPermission]
+     * without changing state; used by the "Buka Izin" action while waiting for the grant.
+     */
+    suspend fun openInstallPermissionSettings(): AppResult<Unit> {
+        _state.value as? UpdateState.AwaitingInstallPermission
+            ?: return fail(AppError.Unexpected("invalid_state"))
+        installer.openInstallPermissionSettings()
+        return AppResult.Success(Unit)
+    }
+
     suspend fun onInstallPermissionResult(): AppResult<Unit> {
         val info = (_state.value as? UpdateState.AwaitingInstallPermission)?.info ?: return AppResult.Success(Unit)
         if (!installer.canRequestPackageInstalls()) return AppResult.Success(Unit)

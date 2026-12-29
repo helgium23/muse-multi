@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PanTool
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -136,6 +137,7 @@ fun ChatScreen(
     var draft by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
+    var reloadRequested by remember { mutableStateOf(false) }
 
     val poller = remember(accountId) {
         ActivityPoller(
@@ -185,6 +187,11 @@ fun ChatScreen(
             mode = { ChatMode.INJECT },
             timeoutMs = 5_000L,
         )
+    }
+
+    // Opening the chat counts as opening the session: records lastOpenedAt and clears the "New" badge.
+    LaunchedEffect(accountId) {
+        runCatching { container.openSession.invoke(accountId) }
     }
 
     // Own the session WebView for the lifetime of this screen.
@@ -242,8 +249,20 @@ fun ChatScreen(
         }
     }
 
+    // Stale-banner "Reload": force an immediate extraction once the session WebView is attached
+    // and finished loading (opening the session panel first when it is collapsed).
+    LaunchedEffect(reloadRequested, attached, pageFinished) {
+        if (!reloadRequested || !attached || !pageFinished) return@LaunchedEffect
+        if (activeController?.errorDescription == null) {
+            runCatching { refreshAll(true) }
+        }
+        reloadRequested = false
+    }
+
     val account = chatData?.account
     BackHandler(enabled = true) {
+        // Back is ignored while a permission response is in flight (spec §8.7 row 1).
+        if (respondingId != null) return@BackHandler
         if (sessionOpen && attached) {
             // Collapse the session panel first when it is open.
             sessionOpen = false
@@ -349,6 +368,7 @@ fun ChatScreen(
                     if (sessionOpen && attached) sessionOpen = false else onBack()
                 },
                 contentDescription = strings.back,
+                enabled = respondingId == null,
             )
             Spacer(Modifier.width(12.dp))
             AccountAvatar(
@@ -412,7 +432,7 @@ fun ChatScreen(
                         .clickable { menuOpen = true },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Rounded.MoreVert, contentDescription = null, tint = p.ink, modifier = Modifier.size(22.dp))
+                    Icon(Icons.Rounded.MoreVert, contentDescription = strings.moreOptions, tint = p.ink, modifier = Modifier.size(22.dp))
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, containerColor = p.card) {
                     DropdownMenuItem(
@@ -521,12 +541,26 @@ fun ChatScreen(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(16.dp))
                             .background(p.amberSoft)
+                            .clickable {
+                                reloadRequested = true
+                                if (!sessionOpen) sessionOpen = true
+                            }
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(Icons.Rounded.Warning, contentDescription = null, tint = p.amberInk, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(strings.activityStale, color = p.amberInk, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            text = strings.activityStale,
+                            color = p.amberInk,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Icon(Icons.Rounded.Refresh, contentDescription = null, tint = p.amberInk, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(strings.reload, color = p.amberInk, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -557,6 +591,7 @@ fun ChatScreen(
                     permission = permission,
                     now = now,
                     responding = respondingId == permission.id,
+                    busy = respondingId != null,
                     onAllow = { respond(permission.id, PermissionDecision.ALLOW) },
                     onDeny = { respond(permission.id, PermissionDecision.DENY) },
                 )
@@ -625,7 +660,7 @@ fun ChatScreen(
                     .size(42.dp)
                     .clip(CircleShape)
                     .background(if (canSend) p.ink else p.soft)
-                    .clickable(enabled = canSend || (sending && session == SessionState.ACTIVE)) { send() },
+                    .clickable(enabled = canSend) { send() },
                 contentAlignment = Alignment.Center,
             ) {
                 if (sending) {
@@ -721,6 +756,7 @@ private fun PermissionCard(
     permission: PendingPermissionEntity,
     now: Long,
     responding: Boolean,
+    busy: Boolean,
     onAllow: () -> Unit,
     onDeny: () -> Unit,
 ) {
@@ -780,14 +816,14 @@ private fun PermissionCard(
                 text = strings.deny,
                 onClick = onDeny,
                 modifier = Modifier.weight(1f),
-                enabled = !responding,
+                enabled = !busy,
                 height = 50.dp,
             )
             PillButton(
                 text = if (responding) strings.responding else strings.allow,
                 onClick = onAllow,
                 modifier = Modifier.weight(1f),
-                enabled = !responding,
+                enabled = !busy,
                 loading = responding,
                 height = 50.dp,
             )

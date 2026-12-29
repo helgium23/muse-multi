@@ -130,6 +130,9 @@ fun LoginScreen(
     var ticket by remember { mutableStateOf<LoginTicket?>(null) }
     var unsupported by remember { mutableStateOf(false) }
     var completing by remember { mutableStateOf(false) }
+    var loginError by remember { mutableStateOf<String?>(null) }
+    var completionRequested by remember { mutableStateOf(false) }
+    var lastAttemptAt by remember { mutableStateOf(0L) }
     var showCancelConfirm by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     var pageFinished by remember { mutableStateOf(false) }
@@ -181,6 +184,8 @@ fun LoginScreen(
         if (completing) return
         val c = controllerRef.value ?: return
         completing = true
+        loginError = null
+        lastAttemptAt = container.clock.now()
         scope.launch {
             try {
                 val identityRaw = (c.evaluate(MuseScripts.identityScript, 2_000L) as? AppResult.Success)?.value
@@ -194,26 +199,35 @@ fun LoginScreen(
                     }
                     is AppResult.Failure -> {
                         completing = false
+                        loginError = strings.loginCompleteFailed
                     }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 completing = false
+                loginError = strings.loginCompleteFailed
             }
         }
     }
 
     // Poll the page while it is a loaded muse.ai document; two consistent signals flip to ACTIVE.
+    // Completion is retried automatically (and after manual "I'm already signed in") until it
+    // succeeds or the screen leaves, so a transient failure never strands the user here.
     val controller = controllerRef.value
     val currentTicket = ticket
     LaunchedEffect(controller, currentTicket?.accountId) {
         val c = controller ?: return@LaunchedEffect
         if (currentTicket == null) return@LaunchedEffect
         val detector = SessionStateDetector(SessionState.PENDING_LOGIN)
-        while (isActive && !completing) {
-            delay(1_400)
-            if (!pageFinished || completing || c.errorDescription != null) continue
+        while (isActive) {
+            delay(1_000)
+            if (completing || c.errorDescription != null) continue
+            if (completionRequested) {
+                if (container.clock.now() - lastAttemptAt >= 3_000L) triggerComplete()
+                continue
+            }
+            if (!pageFinished) continue
             val url = c.currentUrl ?: continue
             val host = SessionStateDetector.hostOf(url)?.lowercase() ?: continue
             if (host != "muse.ai" && !host.endsWith(".muse.ai")) continue
@@ -235,8 +249,8 @@ fun LoginScreen(
                 container.clock.now(),
             )
             if (eval.transitionedToActive) {
+                completionRequested = true
                 triggerComplete()
-                break
             }
         }
     }
@@ -306,7 +320,7 @@ fun LoginScreen(
                         .clickable(enabled = !completing) { menuOpen = true },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Rounded.MoreVert, contentDescription = null, tint = p.ink, modifier = Modifier.size(22.dp))
+                    Icon(Icons.Rounded.MoreVert, contentDescription = strings.moreOptions, tint = p.ink, modifier = Modifier.size(22.dp))
                 }
                 DropdownMenu(
                     expanded = menuOpen,
@@ -317,6 +331,7 @@ fun LoginScreen(
                         text = { Text(strings.loginManualFallback, color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) },
                         onClick = {
                             menuOpen = false
+                            completionRequested = true
                             triggerComplete()
                         },
                     )
@@ -349,6 +364,26 @@ fun LoginScreen(
                     retryUrl = SessionRequest.MUSE_HOME_URL,
                     modifier = Modifier.fillMaxSize(),
                 )
+            }
+            val err = loginError
+            if (err != null && !completing) {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(12.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(p.redSoft)
+                        .clickable {
+                            completionRequested = true
+                            triggerComplete()
+                        }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(err, color = p.redDeep, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    Spacer(Modifier.height(4.dp))
+                    Text(strings.retry, color = p.redDeep, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
             }
             if (completing) {
                 Box(

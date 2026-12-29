@@ -233,6 +233,7 @@ class GroupAndActionsTest {
             env.undoManager.undo(offer.id).ok()
             assertThat(env.db.accountDao().getById("a")!!.pinIndex).isNull()
             assertThat(env.db.accountDao().getById("a")!!.orderIndex).isEqualTo(5)
+            assertThat(env.db.accountDao().getById("a")!!.isNew).isTrue()
         } finally { env.close() }
     }
 
@@ -341,6 +342,7 @@ class GroupAndActionsTest {
             val after = env.db.accountDao().getById("a")!!
             assertThat(after.pinIndex).isNull()
             assertThat(after.orderIndex).isEqualTo(2)
+            assertThat(after.isNew).isTrue()
             assertThat(env.observeHome.invoke(Lang.ID, "").first().items.filterIsInstance<HomeItem.Account>().map { it.account.id })
                 .containsExactly("a")
         } finally { env.close() }
@@ -460,21 +462,23 @@ class GroupAndActionsTest {
         try {
             env.seedAccount("a", name = "A", order = 1, pin = 0)
             env.seedAccount("b", name = "B", order = 2, pin = null)
-            env.seedAccount("c", name = "C", order = 3, pin = 1)
+            env.seedAccount("c", name = "C", order = 3, pin = 1, isNew = true)
             val offer = env.createGroup.invoke("Tim", listOf("c", "a", "b")).ok()
             val g = env.db.groupDao().getAll().single()
             assertThat(env.db.groupMemberDao().getByGroup(g.id).map { it.accountId to it.position })
                 .containsExactly("c" to 0, "a" to 1, "b" to 2).inOrder()
             assertThat(env.db.accountDao().getAll().all { it.pinIndex == null }).isTrue()
+            assertThat(env.db.accountDao().getById("c")!!.isNew).isFalse()
             val home = env.observeHome.invoke(Lang.ID, "").first()
             assertThat(home.items.filterIsInstance<HomeItem.Account>()).isEmpty()
             assertThat(home.items.filterIsInstance<HomeItem.Group>()).hasSize(1)
-            // Undo removes group + membership and restores pins/orders.
+            // Undo removes group + membership and restores pins/orders/new flags.
             env.undoManager.undo(offer.id).ok()
             assertThat(env.db.groupDao().getById(g.id)).isNull()
             assertThat(env.db.groupMemberDao().getAll()).isEmpty()
             assertThat(env.db.accountDao().getById("a")!!.pinIndex).isEqualTo(0)
             assertThat(env.db.accountDao().getById("c")!!.pinIndex).isEqualTo(1)
+            assertThat(env.db.accountDao().getById("c")!!.isNew).isTrue()
             assertThat(env.db.accountDao().getById("b")!!.orderIndex).isEqualTo(2)
             val homeAfter = env.observeHome.invoke(Lang.ID, "").first()
             assertThat(homeAfter.items.map { (it as HomeItem.Account).account.id }).containsExactly("a", "c", "b").inOrder()
@@ -591,6 +595,7 @@ class GroupAndActionsTest {
             env.undoManager.undo(offer.id).ok()
             assertThat(env.db.groupMemberDao().getByAccount("a")).isNull()
             assertThat(env.db.accountDao().getById("a")!!.pinIndex).isEqualTo(3)
+            assertThat(env.db.accountDao().getById("a")!!.isNew).isTrue()
             assertThat(env.db.groupMemberDao().getByAccount("m0")).isNotNull() // existing member untouched
         } finally { env.close() }
     }

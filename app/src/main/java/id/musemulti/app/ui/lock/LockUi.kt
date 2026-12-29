@@ -13,9 +13,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material.icons.rounded.Lock
@@ -74,6 +77,7 @@ fun PinKeypad(
     modifier: Modifier = Modifier,
 ) {
     val p = LocalMusePalette.current
+    val strings = LocalStrings.current
     val rows = listOf(listOf('1', '2', '3'), listOf('4', '5', '6'), listOf('7', '8', '9'), listOf(null, '0', 'B'))
     Column(
         modifier = modifier.alpha(if (enabled) 1f else 0.4f),
@@ -94,7 +98,7 @@ fun PinKeypad(
                         ) {
                             Icon(
                                 Icons.AutoMirrored.Rounded.Backspace,
-                                contentDescription = null,
+                                contentDescription = strings.backspace,
                                 tint = p.ink2,
                                 modifier = Modifier.size(24.dp),
                             )
@@ -171,7 +175,7 @@ fun PinFlowDialog(
     fun handleLockout(r: PinResult): Boolean {
         if (r.lockoutRemainingMs > 0) {
             lockoutMs = r.lockoutRemainingMs.toInt()
-            error = strings.lockoutText(((r.lockoutRemainingMs + 999) / 1000).toInt())
+            error = null
             return true
         }
         return false
@@ -214,7 +218,7 @@ fun PinFlowDialog(
                         busy = false
                         pin = ""
                         firstPin = ""
-                        step = if (flow == PinFlow.CHANGE) PinStep.NEW else PinStep.NEW
+                        step = PinStep.NEW
                         error = strings.pinMismatch
                         return@launch
                     }
@@ -237,7 +241,7 @@ fun PinFlowDialog(
 
     fun onDigit(d: Char) {
         if (busy || lockoutMs > 0) return
-        if (error != null && step != PinStep.CONFIRM) error = null
+        if (error != null) error = null
         if (pin.length >= 6) return
         val next = pin + d
         pin = next
@@ -252,7 +256,8 @@ fun PinFlowDialog(
             modifier = Modifier
                 .fillMaxSize()
                 .background(p.overlay)
-                .padding(horizontal = 20.dp),
+                .systemBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 12.dp),
             contentAlignment = Alignment.Center,
         ) {
             Column(
@@ -260,6 +265,7 @@ fun PinFlowDialog(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(30.dp))
                     .background(p.card)
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 22.dp, vertical = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -280,7 +286,10 @@ fun PinFlowDialog(
                 PinDots(length = pin.length)
                 Spacer(Modifier.height(10.dp))
                 Box(Modifier.height(34.dp), contentAlignment = Alignment.Center) {
-                    val err = error
+                    val err = when {
+                        lockoutMs > 0 -> strings.lockoutText((lockoutMs + 999) / 1000)
+                        else -> error
+                    }
                     if (err != null) {
                         Text(err, color = if (lockoutMs > 0) p.amberRow else p.red, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
                     } else if (busy) {
@@ -291,7 +300,7 @@ fun PinFlowDialog(
                     enabled = !busy && lockoutMs == 0,
                     onDigit = { onDigit(it) },
                     onBackspace = {
-                        if (!busy) {
+                        if (!busy && lockoutMs == 0) {
                             if (error != null) error = null
                             pin = pin.dropLast(1)
                         }
@@ -330,7 +339,6 @@ fun LockScreen(
         if (lockoutMs > 0) {
             delay(1_000)
             lockoutMs = (lockoutMs - 1_000).coerceAtLeast(0)
-            if (lockoutMs == 0) error = null
         }
     }
 
@@ -345,7 +353,7 @@ fun LockScreen(
                 r.success -> onUnlocked()
                 r.lockoutRemainingMs > 0 -> {
                     lockoutMs = r.lockoutRemainingMs.toInt()
-                    error = strings.lockoutText(((r.lockoutRemainingMs + 999) / 1000).toInt())
+                    error = null
                 }
                 r.validationError -> error = strings.pinInvalid
                 else -> error = strings.wrongPin(r.attemptsLeft)
@@ -357,10 +365,12 @@ fun LockScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(p.bg)
+            .systemBarsPadding()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Spacer(Modifier.height(72.dp))
+        Spacer(Modifier.height(32.dp))
         Box(
             Modifier.size(72.dp).clip(CircleShape).background(p.soft),
             contentAlignment = Alignment.Center,
@@ -375,7 +385,10 @@ fun LockScreen(
         PinDots(length = pin.length)
         Spacer(Modifier.height(12.dp))
         Box(Modifier.height(38.dp), contentAlignment = Alignment.Center) {
-            val err = error
+            val err = when {
+                lockoutMs > 0 -> strings.lockoutText((lockoutMs + 999) / 1000)
+                else -> error
+            }
             if (err != null) {
                 Text(err, color = if (lockoutMs > 0) p.amberRow else p.red, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
             }
@@ -390,7 +403,7 @@ fun LockScreen(
                 if (next.length == 6) submit(next)
             },
             onBackspace = {
-                if (!busy) {
+                if (!busy && lockoutMs == 0) {
                     error = null
                     pin = pin.dropLast(1)
                 }
@@ -409,5 +422,6 @@ fun LockScreen(
                     .padding(horizontal = 18.dp, vertical = 12.dp),
             )
         }
+        Spacer(Modifier.height(24.dp))
     }
 }

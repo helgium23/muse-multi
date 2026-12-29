@@ -128,12 +128,14 @@ fun SettingsScreen(vm: AppViewModel, onManage: () -> Unit, onAbout: () -> Unit) 
             SettingsRow(
                 title = strings.rowCircles,
                 subtitle = strings.rowCirclesSub,
+                onClick = { vm.setShowCircles(!prefs.showCircles) },
                 trailing = { MuseSwitch(checked = prefs.showCircles, onCheckedChange = { vm.setShowCircles(it) }) },
             )
             RowDivider()
             SettingsRow(
                 title = strings.rowTheme,
                 subtitle = strings.rowThemeSub,
+                onClick = { vm.setDarkTheme(!prefs.darkTheme) },
                 trailing = { MuseSwitch(checked = prefs.darkTheme, onCheckedChange = { vm.setDarkTheme(it) }) },
             )
             RowDivider()
@@ -158,6 +160,7 @@ fun SettingsScreen(vm: AppViewModel, onManage: () -> Unit, onAbout: () -> Unit) 
             SettingsRow(
                 title = strings.rowLock,
                 subtitle = strings.rowLockSub,
+                onClick = { pinFlow = if (prefs.appLockEnabled) PinFlow.DISABLE else PinFlow.ENABLE },
                 trailing = {
                     MuseSwitch(
                         checked = prefs.appLockEnabled,
@@ -165,6 +168,15 @@ fun SettingsScreen(vm: AppViewModel, onManage: () -> Unit, onAbout: () -> Unit) 
                     )
                 },
             )
+            if (prefs.appLockEnabled) {
+                RowDivider()
+                SettingsRow(
+                    title = strings.changePin,
+                    subtitle = strings.rowChangePinSub,
+                    onClick = { pinFlow = PinFlow.CHANGE },
+                    trailing = { Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = p.faint, modifier = Modifier.size(20.dp)) },
+                )
+            }
             RowDivider()
             SettingsRow(
                 title = strings.rowAutoLock,
@@ -200,8 +212,29 @@ fun SettingsScreen(vm: AppViewModel, onManage: () -> Unit, onAbout: () -> Unit) 
         Spacer(Modifier.height(8.dp))
         MuseCard(Modifier.padding(horizontal = 24.dp)) {
             SettingsRow(
+                title = strings.rowAutoCheck,
+                subtitle = strings.rowAutoCheckSub,
+                onClick = { vm.setAutoCheck(!prefs.autoCheckUpdate) },
+                trailing = {
+                    MuseSwitch(
+                        checked = prefs.autoCheckUpdate,
+                        onCheckedChange = { vm.setAutoCheck(it) },
+                    )
+                },
+            )
+            RowDivider()
+            SettingsRow(
                 title = strings.rowCheckUpdate,
-                subtitle = if (updateState is UpdateState.Checking) strings.updateChecking else strings.updateCheckSub,
+                subtitle = when {
+                    updateState is UpdateState.Checking -> strings.updateChecking
+                    prefs.autoCheckUpdate -> strings.updateCheckSub
+                    else -> strings.updateAutoOffSub
+                },
+                enabled = when (updateState) {
+                    is UpdateState.Checking, is UpdateState.Downloading, is UpdateState.Verifying,
+                    is UpdateState.ReadyToInstall, is UpdateState.AwaitingInstallPermission, is UpdateState.Installing -> false
+                    else -> true
+                },
                 onClick = { vm.checkUpdate() },
                 trailing = { Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = p.faint, modifier = Modifier.size(20.dp)) },
             )
@@ -258,7 +291,13 @@ fun SettingsScreen(vm: AppViewModel, onManage: () -> Unit, onAbout: () -> Unit) 
             },
             onDone = {
                 pinFlow = null
-                vm.showToast(if (flow == PinFlow.ENABLE) strings.lockOnToast else if (flow == PinFlow.DISABLE) strings.lockOffToast else strings.lockChangeTitle)
+                vm.showToast(
+                    when (flow) {
+                        PinFlow.ENABLE -> strings.lockOnToast
+                        PinFlow.DISABLE -> strings.lockOffToast
+                        PinFlow.CHANGE -> strings.lockChangedToast
+                    },
+                )
             },
         )
     }
@@ -292,9 +331,9 @@ private fun UpdateCard(
     var progress: Float? = null
     when (state) {
         is UpdateState.Idle -> {
-            title = if (lang == Lang.EN) "Muse Multi $versionName" else "Muse Multi $versionName"
+            title = "Muse Multi $versionName"
             action = { UpdatePill(strings.rowCheckUpdate, null, onCheck) }
-            bottomLeft = if (autoCheck) strings.updateCheckSub else strings.updateNewAvailable
+            bottomLeft = if (autoCheck) strings.updateCheckSub else strings.updateAutoCheckOff
         }
         is UpdateState.Checking -> {
             title = strings.updateChecking
@@ -327,7 +366,6 @@ private fun UpdateCard(
             title = strings.updateReady(FileSizeFormatter.format(state.info.sizeBytes, lang))
             action = { UpdatePill(if (state.needsPermission) strings.openPermission else strings.updateInstall, null, onInstall) }
             bottomLeft = if (state.needsPermission) strings.updateAwaitingPermission else state.info.changelog.firstOrNull()
-            bottomRight = { UpdateTextButton(strings.later, onLater) }
         }
         is UpdateState.AwaitingInstallPermission -> {
             title = strings.updateAwaitingPermission

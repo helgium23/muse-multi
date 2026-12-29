@@ -10,7 +10,7 @@ yang sudah lulus, serta pengujian yang belum diotomatiskan.
 | **L0** — JVM murni | JUnit 4 + Truth + `kotlinx-coroutines-test` | Lulus (bagian dari `:app:testDebugUnitTest` dan `:tools:publish:test`) |
 | **L1** — Android di JVM | Robolectric 4.14.1 (`@Config(sdk = [35])`), Room in-memory, DataStore file sementara, Compose UI test Tersedia | Lulus untuk use case/domain/data/session; **tes Compose UI & ViewModel belum ditulis** |
 | **L2** — Instrumented | Emulator API 35 + WebView nyata, `androidTest` | **Belum ada** (`app/src/androidTest` belum dibuat); `T-INS-01..18` dan `T-CACHE-I-01..04` masih manual/tertunda |
-| **L3** — Manual | Emulator `muse_api35` + akun Muse nyata | Smoke test emulator lulus; update online nyata v1.0.0 → v1.0.1 via GitHub Releases lulus di emulator (29 Des 2026); verifikasi DOM dengan akun Muse nyata (build debug) lulus untuk deteksi login, ekstraksi pratinjau, kontrak skrip izin/komposer, dan **saldo token realtime** via `fetchSubscriptionAction` (chip `3.992.955.550 token`, polling ~6 dtk) — kartu izin nyata & pengiriman chat nyata belum (lihat bagian L3 di bawah) |
+| **L3** — Manual | Emulator `muse_api35` + akun Muse nyata | Smoke test emulator lulus; update online nyata v1.0.0 → v1.0.1 via GitHub Releases lulus di emulator (29 Des 2026); verifikasi DOM dengan akun Muse nyata (build debug) lulus untuk deteksi login, ekstraksi pratinjau, kontrak skrip izin/komposer, dan **saldo token realtime** via `fetchSubscriptionAction` (chip `3.992.955.550 token`, polling ~6 dtk); audit UI/tombol/fungsi menyeluruh (29 Des 2026, lihat bagian audit di bawah) lulus tanpa crash — kartu izin nyata & pengiriman chat nyata belum (lihat bagian L3 di bawah) |
 
 Jumlah tes otomatis: **383 tes `:app` + 11 tes `:tools:publish` = 394 tes, 0 gagal, 0 error, 0 skip**.
 
@@ -104,6 +104,88 @@ dengan `--tests "*T-UND-13*"` / dibaca dari laporan.
     `TokenFormatter`/`TokenChip`/`GroupSummary.totalTokens`; `RefreshActivityUseCase` tidak lagi
     menghapus saldo saat snapshot DOM live ber-`tokens: null`; `RefreshUsageUseCase` hanya menulis
     saat saldo berubah.
+  - Undo aksi massal (`TogglePinForSelection`, `MoveAccountsToGroup`, `AddMembersToGroup`,
+    `CreateGroupUseCase`) kini memulihkan `isNew` dari snapshot sebelum mutasi (sebelumnya badge `Baru`
+    hilang permanen setelah Undo); diperiksa di `T-ACC-37`, `T-ACC-42`, `T-GRP-02`, `T-GRP-09`,
+    `T-UND-13`, `T-UND-15`.
+
+### Temuan audit UI/tombol/fungsi yang diperbaiki (29 Des 2026)
+
+Audit menyeluruh atas semua layar, tombol, state, dan teks ID/EN menemukan dan memperbaiki:
+
+- **Updater & lembar wajib** — `openInstallPermissionSettings()` kini dapat dipanggil ulang dari state
+  `AwaitingInstallPermission` (tombol `Buka Izin` di kartu tidak lagi mati) tanpa mengubah state;
+  lembar update wajib mengikuti spec (tampil untuk `Available(mandatory)`, `ReadyToInstall`,
+  `AwaitingInstallPermission`, `Failed`; tersembunyi saat `Downloading`/`Verifying`/`Installing`);
+  tombol `Buka Izin` saat `ReadyToInstall` belum berizin; `Failed` non-retryable menampilkan `Tutup`
+  (`resetError()`) alih-alih `Coba Lagi`; toast batal unduh hanya muncul bila `cancelDownload()` true;
+  lembar/dialog wajib dapat digulir + `systemBarsPadding`.
+- **Pengaturan** — switch `Cek Pembaruan Otomatis`, copy khusus saat cek otomatis nonaktif, baris
+  `Cek Pembaruan` nonaktif selama proses pembaruan, baris `Ubah PIN` saat kunci aktif dengan toast
+  `PIN updated`/`PIN diubah`, baris switch dapat di-tap di seluruh area, `Nanti` tidak lagi mati pada
+  `ReadyToInstall`, kartu `AwaitingInstallPermission` tetap punya aksi `Buka Izin`.
+- **Form & validasi** — `CreateProfileScreen`: error dan border merah per-field, validasi ulang nama
+  terpakai yang segar, error server dipetakan ke field yang tepat, IME `Next`/`Done`, tombol kembali
+  nonaktif saat submit. `CreateGroupScreen`: error per-field, pemetaan konflik anggota
+  (`MEMBER_IN_GROUP`/`ALREADY_IN_GROUP`) yang benar, IME `Done`, menghapus anggota membersihkan error,
+  kembali nonaktif saat sibuk. `PickAccountsScreen`: guard back, pemetaan error, judul bergaya weight.
+- **Layar Tandai & Grup** — guard sibuk di semua aksi, toast kegagalan spesifik
+  (`errDeleteFailed`/`errPinFailed`/`errMoveFailed`/`errDeleteGroupFailed`), sheet pindah tidak dapat
+  ditutup saat sibuk, header `Pilih Akun`/`Tandai Akun` tidak terpotong (weight + ellipsis), back/menu
+  Halaman Grup nonaktif saat hapus grup.
+- **Login** — completion yang gagal sementara tidak lagi menghentikan polling: retry otomatis tiap
+  3 detik + banner error merah yang dapat di-tap; aksi manual `Saya sudah login` memicu jalur retry
+  yang sama; toast kegagalan mulai login memakai `errStartLoginFailed`.
+- **Chat** — membuka layar Chat memanggil `openSession` (mencatat `lastOpenedAt`, menghapus badge
+  `Baru`); tombol Izinkan/Tolak pada semua kartu nonaktif selama satu respons berjalan dan Back
+  diabaikan; tombol kirim hanya aktif saat `canSend`; banner data basi kini dapat di-tap (ikon Refresh
+  + `Muat ulang`) dan membuka panel sesi lalu memaksa refresh segera.
+- **Aksesibilitas, inset & IME** — label `contentDescription` untuk menu `⋯` (`Opsi lainnya`), tombol
+  hapus pencarian, dan backspace PIN; `MuseField`/`MuseTextField` meneruskan aksi IME
+  `Next`/`Search`/`Send`; `MuseSheet`, `ConfirmDialog`, `PinFlowDialog`, `LockScreen`, `AddSheet`,
+  About, Panduan, dan Cari dapat digulir/diberi inset; Search memakai `imePadding` dan aksi IME
+  `Search` membersihkan fokus; hitung mundur lockout PIN diturunkan dari `lockoutMs` (tidak ada error
+  basi) dan digit/backspace tidak menghapus hitung mundur.
+- **Logika** — Undo aksi massal memulihkan `isNew` (lihat daftar bug di atas); `T-UPD-SM-18` diperluas
+  untuk panggilan ulang `openInstallPermissionSettings()` dan state tidak valid.
+
+### Audit UI/tombol/fungsi langsung di emulator (29 Des 2026, build debug, `muse_api35`)
+
+Build debug di-install ulang dengan `adb install -r` (data, profil WebView, dan sesi akun `Muse` tetap
+login). Tidak ada pesan chat terkirim, tidak ada Izinkan/Tolak, tidak ada logout, dan tidak ada mutasi
+pada akun Muse nyata. Preferensi dikembalikan ke kondisi awal (Indonesia, tema terang, lingkaran aktif,
+cek otomatis aktif, Kunci Aplikasi nonaktif, auto-lock 60 dtk, `font_scale` 1.0, rotasi portrait).
+Semua tangkapan layar & dump UI diperiksa; logcat bersih dari `FATAL EXCEPTION`.
+
+1. **Beranda & preferensi** — Beranda terang ID menampilkan chip `3.992.955.550 token`, tanpa badge
+   `Baru` setelah sesi dibuka; mematikan `Baris lingkaran akun` menyembunyikan baris avatar dan
+   menyalakannya kembali memulihkannya; tema gelap ID/EN dan bahasa ID↔EN berganti seketika tanpa
+   restart; `font_scale` 1,3 dan orientasi landscape diperiksa pada Beranda, Pengaturan, Chat, dan
+   dialog PIN (tidak ada konten terpotong/tumpang tindih).
+2. **Tambah Akun, Buat Profil, Login** — lembar Tambah Akun dengan gulir; validasi nama kosong dan label
+   52 karakter menyorot hanya field yang salah; `Login Akun Muse` membuka layar Login dengan WebView
+   `muse.ai`, ikon menu berlabel `Opsi lainnya`; Back → dialog `Batalkan login?` → `Batalkan`
+   me-rollback akun pending dan mengembalikan Beranda tanpa baris sisa.
+3. **Panduan Login, Cari, Tandai, Pindah ke Grup** — Panduan tampil dan kembali normal; Cari menampilkan
+   hasil untuk `mus` + ikon hapus berlabel `Hapus pencarian` yang mengosongkan query; Tandai: pilih
+   akun → pil `1 dipilih` → `Masukkan ke Grup` menampilkan sheet kosong (`Buat Grup Baru`) → `Batal`;
+   `Batal` pertama membersihkan seleksi, `Batal` kedua keluar ke Beranda; tidak ada mutasi.
+4. **Buat Grup & Pilih Akun** — `Tambah Anggota` → `Pilih Akun yang Ada` → pilih `Muse` (`1 dipilih`)
+   → `Tambahkan · 1` mengisi draft (`1 akun`); CTA nonaktif saat 0 anggota; submit nama kosong →
+   `Nama tidak boleh kosong.` + border merah field nama; nama `Muse` → `Nama sudah dipakai akun atau
+   grup lain.`; Back membuang draft dan Beranda tetap hanya berisi akun `Muse` (tidak ada grup baru).
+5. **Kunci Aplikasi** — aktifkan dengan PIN uji (dialog setup + konfirmasi, `systemBarsPadding`);
+   baris `Ubah PIN` muncul; ubah PIN (PIN saat ini → baru → ulangi) → toast `PIN updated`; sheet
+   `Kunci Otomatis` menampilkan opsi `Segera/1 menit/5 menit/15 menit`; nonaktifkan dengan PIN saat
+   ini → `Aktifkan Kunci Aplikasi dulu` kembali dan baris `Ubah PIN` hilang. Preferensi lock kembali
+   nonaktif.
+6. **Lain-lain** — `Hapus Cache` selesai tanpa mengeluarkan sesi; `Kelola Akun & Grup` membuka Tandai
+   lalu `Batal` kembali ke Pengaturan; Tentang menampilkan `1.0.3 (4)`; Chat `Muse` menampilkan sesi
+   tertutup (`Buka sesi Muse`) dan terbuka (`Tutup sesi Muse` + WebView), menu `Opsi lainnya`, chip
+   token; satu log `UsagePoller: Usage refresh failed: timeout` saat panel ditutup tanpa crash.
+7. Tes JVM dijalankan ulang setelah semua perbaikan: **383 tes `:app` + 11 tes `:tools:publish` = 394
+   tes lulus, 0 gagal, 0 error, 0 skip** (jumlah metode tetap; assertion `isNew` undo & reopen izin
+   ditambahkan ke tes yang ada).
 
 ## Fixture lintas implementasi (`T-PUB-07`)
 

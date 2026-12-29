@@ -122,7 +122,7 @@ class TogglePinForSelectionUseCase(
         val tx = gate.withGate {
             runTx(db) {
                 val accounts = unique.map { db.accountDao().getById(it) ?: throw RollbackException(AppError.NotFound) }
-                val snapshotPins = accounts.associate { it.id to it.pinIndex }
+                val snapshots = accounts.map { PinSnap(it.id, it.pinIndex, it.isNew) }
                 val sorted = homeSorted(accounts)
                 val allPinned = accounts.all { it.pinIndex != null }
                 val now = clock.now()
@@ -130,7 +130,7 @@ class TogglePinForSelectionUseCase(
                     for (a in sorted) {
                         db.accountDao().upsert(a.copy(pinIndex = null, isNew = false, updatedAt = now))
                     }
-                    PinTx(sorted, snapshotPins, unpinned = true)
+                    PinTx(sorted, snapshots, unpinned = true)
                 } else {
                     val all = db.accountDao().getAll()
                     var next = (all.mapNotNull { it.pinIndex }.maxOrNull() ?: -1) + 1
@@ -142,7 +142,7 @@ class TogglePinForSelectionUseCase(
                             db.accountDao().upsert(a.copy(isNew = false, updatedAt = now))
                         }
                     }
-                    PinTx(sorted, snapshotPins, unpinned = false)
+                    PinTx(sorted, snapshots, unpinned = false)
                 }
             }
         }
@@ -154,9 +154,9 @@ class TogglePinForSelectionUseCase(
             label = "RestorePin",
             undoAction = {
                 runTx(db) {
-                    for ((id, pin) in info.snapshotPins) {
-                        val cur = db.accountDao().getById(id) ?: continue
-                        db.accountDao().upsert(cur.copy(pinIndex = pin))
+                    for (s in info.snapshots) {
+                        val cur = db.accountDao().getById(s.id) ?: continue
+                        db.accountDao().upsert(cur.copy(pinIndex = s.pinIndex, isNew = s.isNew))
                     }
                 }
             },
@@ -170,9 +170,11 @@ class TogglePinForSelectionUseCase(
         return AppResult.Success(undoManager.offer(command, msg))
     }
 
+    private data class PinSnap(val id: String, val pinIndex: Int?, val isNew: Boolean)
+
     private data class PinTx(
         val accounts: List<AccountEntity>,
-        val snapshotPins: Map<String, Int?>,
+        val snapshots: List<PinSnap>,
         val unpinned: Boolean,
     )
 }
@@ -223,7 +225,7 @@ class MoveAccountsToGroupUseCase(
                         val m = db.groupMemberDao().getByAccount(s.id)
                         if (m != null && m.groupId == info.group.id) db.groupMemberDao().deleteByAccount(s.id)
                         val cur = db.accountDao().getById(s.id) ?: continue
-                        db.accountDao().upsert(cur.copy(pinIndex = s.pinIndex, orderIndex = s.orderIndex))
+                        db.accountDao().upsert(cur.copy(pinIndex = s.pinIndex, orderIndex = s.orderIndex, isNew = s.isNew))
                     }
                 }
             },
@@ -246,7 +248,7 @@ class CreateGroupUseCase(
     private val gate: ActionGate,
     private val undoManager: UndoManager,
 ) {
-    private data class MemberSnap(val id: String, val pinIndex: Int?, val orderIndex: Int)
+    private data class MemberSnap(val id: String, val pinIndex: Int?, val orderIndex: Int, val isNew: Boolean)
 
     suspend fun invoke(name: String, memberIds: List<String>): AppResult<UndoOffer> {
         val tx = gate.withGate {
@@ -280,7 +282,7 @@ class CreateGroupUseCase(
                         GroupMemberEntity(accountId = a.id, groupId = groupId, position = index, joinedAt = now),
                     )
                     db.accountDao().upsert(a.copy(pinIndex = null, isNew = false, updatedAt = now))
-                    snaps += MemberSnap(a.id, a.pinIndex, a.orderIndex)
+                    snaps += MemberSnap(a.id, a.pinIndex, a.orderIndex, a.isNew)
                 }
                 CreateTx(group, validName, snaps)
             }
@@ -298,7 +300,7 @@ class CreateGroupUseCase(
                     }
                     for (s in info.snapshots) {
                         val cur = db.accountDao().getById(s.id) ?: continue
-                        db.accountDao().upsert(cur.copy(pinIndex = s.pinIndex, orderIndex = s.orderIndex))
+                        db.accountDao().upsert(cur.copy(pinIndex = s.pinIndex, orderIndex = s.orderIndex, isNew = s.isNew))
                     }
                 }
             },
@@ -316,7 +318,7 @@ class AddMembersToGroupUseCase(
     private val gate: ActionGate,
     private val undoManager: UndoManager,
 ) {
-    private data class Snap(val id: String, val pinIndex: Int?, val orderIndex: Int)
+    private data class Snap(val id: String, val pinIndex: Int?, val orderIndex: Int, val isNew: Boolean)
 
     suspend fun invoke(groupId: String, ids: Collection<String>): AppResult<UndoOffer> {
         val unique = ids.distinct()
@@ -337,7 +339,7 @@ class AddMembersToGroupUseCase(
                     )
                     db.accountDao().upsert(a.copy(pinIndex = null, isNew = false, updatedAt = now))
                 }
-                AddTx(group, sorted.map { it.name }, sorted.map { Snap(it.id, it.pinIndex, it.orderIndex) })
+                AddTx(group, sorted.map { it.name }, sorted.map { Snap(it.id, it.pinIndex, it.orderIndex, it.isNew) })
             }
         }
         val info = when (tx) {
@@ -352,7 +354,7 @@ class AddMembersToGroupUseCase(
                         val m = db.groupMemberDao().getByAccount(s.id)
                         if (m != null && m.groupId == info.group.id) db.groupMemberDao().deleteByAccount(s.id)
                         val cur = db.accountDao().getById(s.id) ?: continue
-                        db.accountDao().upsert(cur.copy(pinIndex = s.pinIndex, orderIndex = s.orderIndex))
+                        db.accountDao().upsert(cur.copy(pinIndex = s.pinIndex, orderIndex = s.orderIndex, isNew = s.isNew))
                     }
                 }
             },

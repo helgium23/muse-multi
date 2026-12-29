@@ -139,6 +139,7 @@ fun GroupDetailScreen(
     onOpenAccount: (AccountEntity) -> Unit,
     onPickExisting: (groupId: String) -> Unit,
     onCreateNew: (groupId: String) -> Unit,
+    showToast: (String) -> Unit,
 ) {
     val container = LocalAppContainer.current
     val p = LocalMusePalette.current
@@ -160,6 +161,7 @@ fun GroupDetailScreen(
     LaunchedEffect(modelLoaded, model) {
         if (modelLoaded && model == null) onBack()
     }
+    BackHandler(enabled = true) { if (!deleting) onBack() }
 
     val m: GroupDetailModel? = model
     if (m == null) {
@@ -182,7 +184,7 @@ fun GroupDetailScreen(
                 .padding(start = 20.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            BackCircleButton(onClick = onBack, contentDescription = strings.back)
+            BackCircleButton(onClick = onBack, contentDescription = strings.back, enabled = !deleting)
             Spacer(Modifier.width(12.dp))
             GroupAvatar(
                 members = summary.members,
@@ -215,7 +217,7 @@ fun GroupDetailScreen(
                     modifier = Modifier
                         .size(42.dp)
                         .clip(CircleShape)
-                        .clickable { menuOpen = true },
+                        .clickable(enabled = !deleting) { menuOpen = true },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(Icons.Rounded.MoreHoriz, contentDescription = strings.groupOptions, tint = p.ink, modifier = Modifier.size(24.dp))
@@ -364,6 +366,8 @@ fun GroupDetailScreen(
                     confirmDelete = false
                     if (res is AppResult.Success) {
                         onBack()
+                    } else {
+                        showToast(strings.errDeleteGroupFailed)
                     }
                 }
             },
@@ -474,6 +478,7 @@ fun CreateGroupScreen(
 
     var name by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    var errorOnField by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var addSheet by remember { mutableStateOf(false) }
 
@@ -497,8 +502,10 @@ fun CreateGroupScreen(
     fun submit() {
         if (busy) return
         error = null
+        errorOnField = false
         when (val v = GroupNameValidator.validate(name, taken)) {
             is NameValidation.Invalid -> {
+                errorOnField = true
                 error = messageFor(v.code)
                 return
             }
@@ -517,10 +524,23 @@ fun CreateGroupScreen(
                     container.groupDraft.clear()
                     onCreated()
                 }
-                is AppResult.Failure -> error = when (val e = res.error) {
-                    is AppError.Validation -> messageFor(e.code)
-                    is AppError.Conflict -> strings.errNameTaken
-                    else -> strings.errNameInvalid
+                is AppResult.Failure -> {
+                    val e = res.error
+                    error = when (e) {
+                        is AppError.Validation -> {
+                            errorOnField = e.code != ValidationCode.NO_MEMBERS
+                            messageFor(e.code)
+                        }
+                        is AppError.Conflict -> when (e.reason) {
+                            id.musemulti.app.core.ConflictReason.MEMBER_IN_GROUP -> strings.errMemberAlreadyGrouped
+                            id.musemulti.app.core.ConflictReason.ALREADY_IN_GROUP -> strings.errAlreadyInGroup
+                            else -> {
+                                errorOnField = true
+                                strings.errNameTaken
+                            }
+                        }
+                        else -> strings.errGroupCreateFailed
+                    }
                 }
             }
         }
@@ -544,7 +564,7 @@ fun CreateGroupScreen(
     ) {
         Spacer(Modifier.height(10.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            BackCircleButton(onClick = { leave() }, contentDescription = strings.back)
+            BackCircleButton(onClick = { leave() }, contentDescription = strings.back, enabled = !busy)
         }
         Spacer(Modifier.height(14.dp))
         Text(strings.createGroupTitle, color = p.ink, fontSize = 27.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp)
@@ -558,9 +578,13 @@ fun CreateGroupScreen(
             onValueChange = {
                 name = it
                 error = null
+                errorOnField = false
             },
             placeholder = strings.groupNamePlaceholder,
-            isError = error != null && name.isBlank(),
+            isError = error != null && errorOnField,
+            enabled = !busy,
+            imeAction = androidx.compose.ui.text.input.ImeAction.Done,
+            imeDone = { submit() },
         )
         Spacer(Modifier.height(18.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -605,7 +629,11 @@ fun CreateGroupScreen(
                         modifier = Modifier
                             .size(34.dp)
                             .clip(CircleShape)
-                            .clickable { container.groupDraft.remove(acc.id) },
+                            .clickable(enabled = !busy) {
+                                error = null
+                                errorOnField = false
+                                container.groupDraft.remove(acc.id)
+                            },
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(Icons.Rounded.Close, contentDescription = strings.removeMember(acc.name), tint = p.ink2, modifier = Modifier.size(18.dp))
@@ -621,7 +649,7 @@ fun CreateGroupScreen(
                 .clip(RoundedCornerShape(999.dp))
                 .background(p.soft2)
                 .border(1.5.dp, p.dash, RoundedCornerShape(999.dp))
-                .clickable { addSheet = true },
+                .clickable(enabled = !busy) { addSheet = true },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
@@ -699,13 +727,18 @@ fun PickAccountsScreen(
             busy = false
             when (res) {
                 is AppResult.Success -> onDone()
-                is AppResult.Failure -> error = when ((res as AppResult.Failure).error) {
-                    is AppError.Conflict -> strings.errNameTaken
-                    else -> strings.permissionFailed
+                is AppResult.Failure -> error = when (val e = (res as AppResult.Failure).error) {
+                    is AppError.Conflict -> when (e.reason) {
+                        id.musemulti.app.core.ConflictReason.ALREADY_IN_GROUP -> strings.errAlreadyInGroup
+                        else -> strings.errAddMembersFailed
+                    }
+                    else -> strings.errAddMembersFailed
                 }
             }
         }
     }
+
+    BackHandler(enabled = true) { if (!busy) onBack() }
 
     Column(
         modifier = Modifier
@@ -718,11 +751,20 @@ fun PickAccountsScreen(
             modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            BackCircleButton(onClick = onBack, contentDescription = strings.back)
+            BackCircleButton(onClick = onBack, contentDescription = strings.back, enabled = !busy)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(strings.pickAccountsTitle, color = p.ink, fontSize = 20.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp)
+                    Text(
+                        text = strings.pickAccountsTitle,
+                        color = p.ink,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.3).sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
                     if (selected.isNotEmpty()) {
                         Spacer(Modifier.width(8.dp))
                         CountPill(ToastTemplates.selected(selected.size, strings.lang))
@@ -754,7 +796,7 @@ fun PickAccountsScreen(
                             .clip(RoundedCornerShape(22.dp))
                             .background(p.card)
                             .then(if (isSelected) Modifier.border(1.5.dp, p.ink, RoundedCornerShape(22.dp)) else Modifier.border(1.dp, p.line, RoundedCornerShape(22.dp)))
-                            .clickable {
+                            .clickable(enabled = !busy) {
                                 selected = if (isSelected) selected - acc.id else selected + acc.id
                             }
                             .padding(horizontal = 12.dp, vertical = 10.dp),

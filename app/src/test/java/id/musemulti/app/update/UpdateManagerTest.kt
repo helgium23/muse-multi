@@ -798,8 +798,12 @@ class UpdateManagerTest {
             env.installer.canInstall = false
             env.fetcher.result = AppResult.Success(envelope(payload(vc = 2)))
             val m = env.manager()
+            // Reopening the system permission screen is only valid while awaiting the grant.
+            assertThat(m.openInstallPermissionSettings().err()).isEqualTo(AppError.Unexpected("invalid_state"))
+            assertThat(env.installer.openSettingsCalls).isEqualTo(0)
             m.check(manual = true).ok()
             m.download().ok()
+            assertThat(m.openInstallPermissionSettings().err()).isEqualTo(AppError.Unexpected("invalid_state"))
             val ready = m.state.value as UpdateState.ReadyToInstall
             assertThat(ready.needsPermission).isTrue()
 
@@ -807,6 +811,12 @@ class UpdateManagerTest {
             assertThat(env.installer.openSettingsCalls).isEqualTo(1)
             assertThat(env.installer.installed).isEmpty()
             assertThat(m.state.value).isEqualTo(UpdateState.AwaitingInstallPermission(ready.info))
+
+            // "Buka Izin" from AwaitingInstallPermission reopens system settings and keeps state.
+            assertThat(m.openInstallPermissionSettings()).isEqualTo(AppResult.Success(Unit))
+            assertThat(env.installer.openSettingsCalls).isEqualTo(2)
+            assertThat(m.state.value).isEqualTo(UpdateState.AwaitingInstallPermission(ready.info))
+            assertThat(env.installer.installed).isEmpty()
 
             // Still not granted: stays in AwaitingInstallPermission, no installer launch.
             assertThat(m.onInstallPermissionResult()).isEqualTo(AppResult.Success(Unit))

@@ -1,5 +1,6 @@
 package id.musemulti.app.ui.profile
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -37,9 +38,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.musemulti.app.core.AccountValidator
@@ -83,7 +87,9 @@ fun CreateProfileScreen(
     var avatarKey by remember { mutableStateOf("indigo") }
     var taken by remember { mutableStateOf<Set<String>>(emptySet()) }
     var error by remember { mutableStateOf<String?>(null) }
+    var errorOnLabel by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    val labelFocus = remember { FocusRequester() }
 
     LaunchedEffect(target) {
         taken = container.db.accountDao().getAll().map { AccountValidator.nameKey(it.name) }.toSet() +
@@ -100,6 +106,7 @@ fun CreateProfileScreen(
     fun submit() {
         if (busy) return
         error = null
+        errorOnLabel = false
         when (val v = AccountValidator.validateName(name, taken)) {
             is NameValidation.Invalid -> {
                 error = messageFor(v.code, nameField = true)
@@ -109,6 +116,7 @@ fun CreateProfileScreen(
         }
         when (val v = AccountValidator.validateLabel(label.ifBlank { null })) {
             is LabelValidation.Invalid -> {
+                errorOnLabel = true
                 error = messageFor(v.code, nameField = false)
                 return
             }
@@ -121,6 +129,9 @@ fun CreateProfileScreen(
         }
         busy = true
         scope.launch {
+            val freshTaken = container.db.accountDao().getAll().map { AccountValidator.nameKey(it.name) }.toSet() +
+                container.db.groupDao().getAll().map { it.nameKey }.toSet()
+            taken = freshTaken
             val res = container.beginNewAccount.invoke(
                 ProfileDraft(name = name, label = label.ifBlank { null }, avatarKey = avatarKey),
                 loginTarget,
@@ -128,14 +139,25 @@ fun CreateProfileScreen(
             busy = false
             when (res) {
                 is AppResult.Success -> onCreated(res.value.accountId)
-                is AppResult.Failure -> error = when (val e = res.error) {
-                    is AppError.Validation -> messageFor(e.code, nameField = e.code != ValidationCode.TOO_LONG)
-                    is AppError.NotFound -> strings.errNameInvalid
-                    else -> strings.errNameInvalid
+                is AppResult.Failure -> {
+                    // The use case validates name before label; re-check locally to point at the right field
+                    // instead of guessing from the error code (both can yield TOO_LONG).
+                    val nameCheck = AccountValidator.validateName(name, freshTaken)
+                    val labelCheck = AccountValidator.validateLabel(label.ifBlank { null })
+                    errorOnLabel = nameCheck is NameValidation.Valid && labelCheck is LabelValidation.Invalid
+                    error = when {
+                        nameCheck is NameValidation.Invalid -> messageFor(nameCheck.code, nameField = true)
+                        labelCheck is LabelValidation.Invalid -> messageFor(labelCheck.code, nameField = false)
+                        res.error is AppError.Conflict -> strings.errNameTaken
+                        res.error is AppError.Validation -> messageFor((res.error as AppError.Validation).code, nameField = true)
+                        else -> strings.errCreateProfileFailed
+                    }
                 }
             }
         }
     }
+
+    BackHandler(enabled = true) { if (!busy) onBack() }
 
     Column(
         modifier = Modifier
@@ -149,7 +171,7 @@ fun CreateProfileScreen(
     ) {
         Spacer(Modifier.height(10.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            BackCircleButton(onClick = onBack, contentDescription = strings.back)
+            BackCircleButton(onClick = onBack, contentDescription = strings.back, enabled = !busy)
             Spacer(Modifier.weight(1f))
             Text(strings.stepOfTwo, color = p.faint, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
         }
@@ -193,9 +215,8 @@ fun CreateProfileScreen(
                         )
                         .clip(CircleShape)
                         .background(Brush.linearGradient(avatarGradient(key)))
-                        .clickable {
+                        .clickable(enabled = !busy) {
                             avatarKey = key.id
-                            error = null
                         },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -212,10 +233,13 @@ fun CreateProfileScreen(
             onValueChange = {
                 name = it
                 error = null
+                errorOnLabel = false
             },
             placeholder = strings.namePlaceholder,
-            isError = error != null && name.isBlank(),
-            imeAction = androidx.compose.ui.text.input.ImeAction.Next,
+            isError = error != null && !errorOnLabel,
+            enabled = !busy,
+            imeAction = ImeAction.Next,
+            imeDone = { runCatching { labelFocus.requestFocus() } },
         )
         Spacer(Modifier.height(6.dp))
         Text(strings.nameHint, color = p.faint, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp))
@@ -228,8 +252,14 @@ fun CreateProfileScreen(
             onValueChange = {
                 label = it
                 error = null
+                errorOnLabel = false
             },
             placeholder = strings.labelPlaceholder,
+            isError = error != null && errorOnLabel,
+            enabled = !busy,
+            imeAction = ImeAction.Done,
+            imeDone = { submit() },
+            modifier = Modifier.focusRequester(labelFocus),
         )
         Spacer(Modifier.height(6.dp))
         Text(strings.labelHint, color = p.faint, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp))

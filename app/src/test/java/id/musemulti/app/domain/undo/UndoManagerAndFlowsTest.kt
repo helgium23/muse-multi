@@ -139,7 +139,7 @@ class UndoManagerAndFlowsTest {
         try {
             env.seedGroup("g", name = "Tim", order = 0)
             env.seedAccount("a", name = "A", order = 5, pin = 2)
-            env.seedAccount("b", name = "B", order = 3, pin = null)
+            env.seedAccount("b", name = "B", order = 3, pin = null, isNew = true)
             env.seedAccount("c", name = "C", order = 7, pin = 0)
 
             val offer = env.moveAccounts.invoke(listOf("a", "b"), "g").ok()
@@ -161,6 +161,7 @@ class UndoManagerAndFlowsTest {
             assertThat(a.orderIndex).isEqualTo(5)
             assertThat(b.pinIndex).isNull()
             assertThat(b.orderIndex).isEqualTo(3)
+            assertThat(b.isNew).isTrue()
             // Back on Home in the original order: pinned c (0), pinned a (2), the (now empty) group, then unpinned b (3).
             val home = env.observeHome.invoke(Lang.ID, "").first()
             assertThat(homeIds(home)).containsExactly("c", "a", "group:g", "b").inOrder()
@@ -221,7 +222,7 @@ class UndoManagerAndFlowsTest {
             env.seedAccount("m", name = "M", order = 0, pin = 4)
             env.seedMember("m", "g2", 0) // already grouped elsewhere
             env.seedAccount("a", name = "A", order = 4, pin = 1)
-            env.seedAccount("b", name = "B", order = 2, pin = null)
+            env.seedAccount("b", name = "B", order = 2, pin = null, isNew = true)
             env.seedAccount("loose", name = "Loose", order = 9, pin = 0)
 
             val offer = env.addMembers.invoke("g1", listOf("a", "b")).ok()
@@ -239,6 +240,7 @@ class UndoManagerAndFlowsTest {
             assertThat(env.db.accountDao().getById("a")!!.orderIndex).isEqualTo(4)
             assertThat(env.db.accountDao().getById("b")!!.pinIndex).isNull()
             assertThat(env.db.accountDao().getById("b")!!.orderIndex).isEqualTo(2)
+            assertThat(env.db.accountDao().getById("b")!!.isNew).isTrue()
             // The member of the other group is untouched (membership, position, pin).
             val other = env.db.groupMemberDao().getByAccount("m")!!
             assertThat(other.groupId).isEqualTo("g2")

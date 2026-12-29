@@ -28,13 +28,16 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Bolt
@@ -507,7 +510,13 @@ fun MuseTextField(
         cursorBrush = SolidColor(p.ink),
         visualTransformation = visualTransformation,
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction),
-        keyboardActions = KeyboardActions(onDone = { imeDone?.invoke() }, onGo = { imeDone?.invoke() }),
+        keyboardActions = KeyboardActions(
+            onDone = { imeDone?.invoke() },
+            onGo = { imeDone?.invoke() },
+            onNext = { imeDone?.invoke() },
+            onSearch = { imeDone?.invoke() },
+            onSend = { imeDone?.invoke() },
+        ),
         decorationBox = { inner ->
             Row(
                 modifier = Modifier.fillMaxWidth().heightIn(min = minHeight),
@@ -560,6 +569,7 @@ fun MuseSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(top = 4.dp, bottom = 20.dp),
             content = content,
@@ -611,12 +621,13 @@ fun ConfirmDialog(
         onDismissRequest = { if (!pending) onCancel() },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
-        Box(Modifier.fillMaxSize().padding(26.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize().systemBarsPadding().padding(26.dp), contentAlignment = Alignment.Center) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(30.dp))
                     .background(p.card)
+                    .verticalScroll(rememberScrollState())
                     .padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -817,6 +828,7 @@ fun BackCircleButton(
     modifier: Modifier = Modifier,
     contentDescription: String? = null,
     icon: ImageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+    enabled: Boolean = true,
 ) {
     val p = LocalMusePalette.current
     Box(
@@ -825,7 +837,8 @@ fun BackCircleButton(
             .clip(CircleShape)
             .background(p.card)
             .border(1.dp, p.line, CircleShape)
-            .clickable(onClick = onClick),
+            .clickable(enabled = enabled, onClick = onClick)
+            .alpha(if (enabled) 1f else 0.4f),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription = contentDescription, tint = p.ink, modifier = Modifier.size(20.dp))

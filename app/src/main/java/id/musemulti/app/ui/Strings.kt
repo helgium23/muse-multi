@@ -19,6 +19,9 @@ class MuseStrings(val lang: Lang) {
     val reload get() = t("Muat ulang", "Reload")
     val continueLabel get() = t("Lanjutkan", "Continue")
     val openSettings get() = t("Buka Pengaturan", "Open Settings")
+    val clearSearch get() = t("Hapus pencarian", "Clear search")
+    val backspace get() = t("Hapus angka", "Backspace")
+    val moreOptions get() = t("Opsi lainnya", "More options")
 
     // ---------------------------------------------------------------- Home
     val homeTitle get() = t("Muse Saya", "My Muse")
@@ -78,6 +81,16 @@ class MuseStrings(val lang: Lang) {
     val errNameInvalid get() = t("Nama tidak valid.", "That name isn't valid.")
     val errLabelTooLong get() = t("Label maksimal 48 karakter.", "Label can be up to 48 characters.")
     val errNoMembers get() = t("Pilih minimal satu anggota.", "Pick at least one member.")
+    val errCreateProfileFailed get() = t("Gagal membuat profil. Coba lagi.", "Couldn't create the profile. Try again.")
+    val errGroupCreateFailed get() = t("Gagal membuat grup. Coba lagi.", "Couldn't create the group. Try again.")
+    val errDeleteGroupFailed get() = t("Gagal menghapus grup. Coba lagi.", "Couldn't delete the group. Try again.")
+    val errMoveFailed get() = t("Gagal memindahkan akun ke grup. Coba lagi.", "Couldn't move the accounts to the group. Try again.")
+    val errPinFailed get() = t("Gagal memperbarui pin. Coba lagi.", "Couldn't update the pin. Try again.")
+    val errDeleteFailed get() = t("Gagal menghapus akun. Coba lagi.", "Couldn't delete the accounts. Try again.")
+    val errStartLoginFailed get() = t("Gagal memulai login. Coba lagi.", "Couldn't start sign-in. Try again.")
+    val errAddMembersFailed get() = t("Gagal menambahkan anggota. Coba lagi.", "Couldn't add the members. Try again.")
+    val errAlreadyInGroup get() = t("Salah satu akun sudah berada di grup lain.", "One of the accounts is already in another group.")
+    val errMemberAlreadyGrouped get() = t("Salah satu anggota sudah berada di grup lain.", "One of the members is already in another group.")
     val createProfileHeading get() = t("Profil Muse Baru", "New Muse Profile")
     val createProfileSub get() = t(
         "Beri nama dan warna agar mudah dikenali. Login hanya sekali, di situs resmi Muse.",
@@ -108,6 +121,10 @@ class MuseStrings(val lang: Lang) {
     val loginManualFallback get() = t("Saya sudah login", "I'm already signed in")
     val loginPopupBlocked get() = t("Popup login diblokir.", "The sign-in popup was blocked.")
     val loginDetecting get() = t("Mendeteksi login…", "Detecting sign-in…")
+    val loginCompleteFailed get() = t(
+        "Login belum bisa diselesaikan. Coba lagi atau pilih \"Saya sudah login\".",
+        "Couldn't finish signing in. Try again or choose \"I'm already signed in\".",
+    )
     val loginCancelTitle get() = t("Batalkan login?", "Cancel sign-in?")
     val loginCancelBody get() = t(
         "Akun yang belum selesai login akan dihapus.",
@@ -244,7 +261,12 @@ class MuseStrings(val lang: Lang) {
     val updateNewAvailable get() = t("Versi baru tersedia", "New version available")
     val updateInstalled get() = t("Pembaruan terpasang", "Update installed")
     val updateDismissed get() = t("Pembaruan ditunda", "Update postponed")
+    val updateCancelled get() = t("Unduhan dibatalkan", "Download cancelled")
     val updateCheckSub get() = t("Otomatis saat aplikasi dibuka", "Automatic when you open the app")
+    val updateAutoCheckOff get() = t("Cek otomatis nonaktif", "Automatic check is off")
+    val updateAutoOffSub get() = t("Nonaktif · ketuk untuk cek manual", "Off · tap to check manually")
+    val rowAutoCheck get() = t("Cek Pembaruan Otomatis", "Automatic Update Check")
+    val rowAutoCheckSub get() = t("Saat aplikasi dibuka, maksimal sekali sehari", "When the app opens, at most once a day")
     fun updateError(stage: String, code: String): String {
         val key = "$stage:$code"
         return when (key) {
@@ -389,6 +411,8 @@ class MuseStrings(val lang: Lang) {
     val lockOffToast get() = t("Kunci aplikasi nonaktif", "App lock is off")
     val biometricUnavailable get() = t("Biometrik tidak tersedia di perangkat ini.", "Biometrics aren't available on this device.")
     val changePin get() = t("Ubah PIN", "Change PIN")
+    val rowChangePinSub get() = t("Ganti PIN 6 digit untuk membuka kunci", "Set a new 6-digit PIN for unlocking")
+    val lockChangedToast get() = t("PIN diperbarui", "PIN updated")
     val notNow get() = t("Nanti saja", "Not now")
 
     // ---------------------------------------------------------------- Site permission dialog

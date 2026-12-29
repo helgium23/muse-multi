@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -45,6 +46,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -96,6 +98,7 @@ fun SearchScreen(
     val query by vm.query.collectAsStateWithLifecycle()
     val model by vm.model.collectAsStateWithLifecycle()
     val focus = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
     LaunchedEffect(Unit) {
         runCatching { focus.requestFocus() }
     }
@@ -105,7 +108,8 @@ fun SearchScreen(
             .fillMaxSize()
             .background(p.bg)
             .statusBarsPadding()
-            .navigationBarsPadding(),
+            .navigationBarsPadding()
+            .imePadding(),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 8.dp),
@@ -120,6 +124,7 @@ fun SearchScreen(
                 modifier = Modifier.weight(1f).focusRequester(focus),
                 leadingIcon = Icons.Rounded.Search,
                 imeAction = androidx.compose.ui.text.input.ImeAction.Search,
+                imeDone = { focusManager.clearFocus() },
                 trailing = {
                     if (query.isNotEmpty()) {
                         Box(
@@ -129,7 +134,7 @@ fun SearchScreen(
                                 .clickable { vm.setQuery("") },
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(Icons.Rounded.Close, contentDescription = null, tint = p.sub, modifier = Modifier.size(17.dp))
+                            Icon(Icons.Rounded.Close, contentDescription = strings.clearSearch, tint = p.sub, modifier = Modifier.size(17.dp))
                         }
                     }
                 },
@@ -141,7 +146,7 @@ fun SearchScreen(
         when {
             q.isEmpty() -> {
                 Column(
-                    modifier = Modifier.fillMaxSize().padding(horizontal = 36.dp),
+                    modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 36.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Spacer(Modifier.height(72.dp))
@@ -152,10 +157,10 @@ fun SearchScreen(
                     Text(strings.searchHint, color = p.sub, fontSize = 13.5.sp, textAlign = TextAlign.Center, lineHeight = 19.sp)
                 }
             }
-            m == null -> LoadingBox()
+            m == null -> LoadingBox(Modifier.weight(1f))
             m.items.isEmpty() -> {
                 Column(
-                    modifier = Modifier.fillMaxSize().padding(horizontal = 32.dp),
+                    modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 32.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Spacer(Modifier.height(72.dp))
@@ -169,7 +174,7 @@ fun SearchScreen(
             else -> {
                 val now = container.clock.now()
                 LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxWidth().weight(1f),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp),
                 ) {
                     items(
@@ -392,11 +397,21 @@ fun GuideScreen(onBack: () -> Unit) {
         ) {
             BackCircleButton(onClick = onBack, contentDescription = strings.back)
             Spacer(Modifier.width(12.dp))
-            Text(strings.guideTitle, color = p.ink, fontSize = 21.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp)
+            Text(
+                text = strings.guideTitle,
+                color = p.ink,
+                fontSize = 21.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.3).sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
         }
         Column(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
+                .weight(1f)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp),
         ) {
@@ -468,6 +483,7 @@ fun UnsupportedScreen(onClose: () -> Unit, detail: String? = null) {
             .background(p.bg)
             .statusBarsPadding()
             .navigationBarsPadding()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp),
     ) {
         Spacer(Modifier.height(12.dp))
@@ -517,6 +533,7 @@ fun UnsupportedScreen(onClose: () -> Unit, detail: String? = null) {
                 .padding(vertical = 12.dp),
             textAlign = TextAlign.Center,
         )
+        Spacer(Modifier.height(24.dp))
     }
 }
 

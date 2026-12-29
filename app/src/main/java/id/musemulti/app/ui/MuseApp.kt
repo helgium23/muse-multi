@@ -13,9 +13,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Home
@@ -190,11 +193,11 @@ fun MuseApp(vm: AppViewModel, activity: FragmentActivity) {
                             MarkScreen(
                                 onBack = { navController.popBackStack() },
                                 onExitToHome = { navController.popBackStack(Routes.HOME, false) },
-                                onOpenAccount = { navController.navigate(Routes.chat(it.id)) },
                                 onCreateGroup = {
                                     container.groupDraft.clear()
                                     navController.navigate(Routes.CREATE_GROUP)
                                 },
+                                showToast = { vm.showToast(it) },
                             )
                         }
                         composable(Routes.ABOUT) {
@@ -212,7 +215,7 @@ fun MuseApp(vm: AppViewModel, activity: FragmentActivity) {
                                     scope.launch {
                                         when (val res = container.beginQuickLogin.invoke()) {
                                             is AppResult.Success -> navController.navigate(Routes.login(res.value.accountId))
-                                            is AppResult.Failure -> vm.showToast(strings.permissionFailed)
+                                            is AppResult.Failure -> vm.showToast(strings.errStartLoginFailed)
                                         }
                                     }
                                 },
@@ -245,6 +248,7 @@ fun MuseApp(vm: AppViewModel, activity: FragmentActivity) {
                                 onOpenAccount = { navController.navigate(Routes.chat(it.id)) },
                                 onPickExisting = { gid -> navController.navigate(Routes.pickAccounts("g:$gid")) },
                                 onCreateNew = { gid -> navController.navigate(Routes.createProfile("g:$gid")) },
+                                showToast = { vm.showToast(it) },
                             )
                         }
                         composable(Routes.LOGIN) { entry ->
@@ -345,7 +349,7 @@ fun MuseApp(vm: AppViewModel, activity: FragmentActivity) {
                         scope.launch {
                             when (val res = container.beginQuickLogin.invoke()) {
                                 is AppResult.Success -> navController.navigate(Routes.login(res.value.accountId))
-                                is AppResult.Failure -> vm.showToast(strings.permissionFailed)
+                                is AppResult.Failure -> vm.showToast(strings.errStartLoginFailed)
                             }
                         }
                     },
@@ -369,10 +373,12 @@ fun MuseApp(vm: AppViewModel, activity: FragmentActivity) {
             val mv = mandatoryVersion
             if (mv != null) {
                 val st = updateState
+                // The required-update sheet is hidden while a download/verification/installer launch
+                // is in progress (progress stays on the Settings card) and returns if it fails or
+                // once the verified APK is ready to install.
                 val active = when (st) {
                     is UpdateState.Available -> st.mandatory
-                    is UpdateState.Downloading, is UpdateState.Verifying, is UpdateState.ReadyToInstall,
-                    is UpdateState.AwaitingInstallPermission, is UpdateState.Installing, is UpdateState.Failed -> true
+                    is UpdateState.ReadyToInstall, is UpdateState.AwaitingInstallPermission, is UpdateState.Failed -> true
                     else -> false
                 }
                 if (active) {
@@ -388,6 +394,7 @@ fun MuseApp(vm: AppViewModel, activity: FragmentActivity) {
                                 else -> Unit
                             }
                         },
+                        onDismissError = { vm.resetUpdateError() },
                     )
                 }
             }
@@ -532,6 +539,7 @@ private fun MandatoryUpdateDialog(
     state: UpdateState,
     strings: MuseStrings,
     onUpdate: () -> Unit,
+    onDismissError: () -> Unit,
 ) {
     val p = LocalMusePalette.current
     Dialog(
@@ -544,7 +552,7 @@ private fun MandatoryUpdateDialog(
         ),
     ) {
         Box(
-            modifier = Modifier.fillMaxSize().background(p.overlay).padding(24.dp),
+            modifier = Modifier.fillMaxSize().background(p.overlay).systemBarsPadding().padding(24.dp),
             contentAlignment = Alignment.Center,
         ) {
             Column(
@@ -552,6 +560,7 @@ private fun MandatoryUpdateDialog(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(30.dp))
                     .background(p.card)
+                    .verticalScroll(rememberScrollState())
                     .padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -590,16 +599,19 @@ private fun MandatoryUpdateDialog(
                     is UpdateState.Installing, is UpdateState.Verifying -> {
                         CircularProgressIndicator(color = p.ink, strokeWidth = 2.5.dp, modifier = Modifier.size(24.dp))
                     }
-                    is UpdateState.Downloading, is UpdateState.AwaitingInstallPermission -> Unit
+                    is UpdateState.Downloading -> Unit
                     else -> {
+                        // A non-retryable failure (e.g. no installer activity) has no meaningful
+                        // retry; let the user close the required-update sheet instead of looping.
+                        val nonRetryableFailure = state is UpdateState.Failed && !state.retryable
                         PillButton(
                             text = when (state) {
-                                is UpdateState.Failed -> strings.retry
-                                is UpdateState.ReadyToInstall -> strings.updateInstall
+                                is UpdateState.Failed -> if (state.retryable) strings.retry else strings.close
+                                is UpdateState.ReadyToInstall -> if (state.needsPermission) strings.openPermission else strings.updateInstall
                                 is UpdateState.AwaitingInstallPermission -> strings.openPermission
                                 else -> strings.updateNow
                             },
-                            onClick = onUpdate,
+                            onClick = if (nonRetryableFailure) onDismissError else onUpdate,
                             modifier = Modifier.fillMaxWidth(),
                             height = 52.dp,
                         )

@@ -83,8 +83,8 @@ import kotlinx.coroutines.launch
 fun MarkScreen(
     onBack: () -> Unit,
     onExitToHome: () -> Unit,
-    onOpenAccount: (AccountEntity) -> Unit,
     onCreateGroup: () -> Unit,
+    showToast: (String) -> Unit,
 ) {
     val container = LocalAppContainer.current
     val p = LocalMusePalette.current
@@ -113,6 +113,7 @@ fun MarkScreen(
     var moveError by remember { mutableStateOf<String?>(null) }
 
     fun exit() {
+        if (busy) return
         if (validSelected.isNotEmpty()) selected = emptySet() else onBack()
     }
     BackHandler(enabled = true) { exit() }
@@ -127,6 +128,8 @@ fun MarkScreen(
             if (res is id.musemulti.app.core.AppResult.Success) {
                 selected = emptySet()
                 onExitToHome()
+            } else {
+                showToast(strings.errDeleteFailed)
             }
         }
     }
@@ -140,6 +143,8 @@ fun MarkScreen(
             if (res is id.musemulti.app.core.AppResult.Success) {
                 selected = emptySet()
                 onExitToHome()
+            } else {
+                showToast(strings.errPinFailed)
             }
         }
     }
@@ -153,22 +158,32 @@ fun MarkScreen(
                     .padding(start = 20.dp, end = 16.dp, top = 10.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                BackCircleButton(onClick = { exit() }, contentDescription = strings.back)
+                BackCircleButton(onClick = { exit() }, contentDescription = strings.back, enabled = !busy)
                 Spacer(Modifier.width(12.dp))
-                Text(strings.markHeader, color = p.ink, fontSize = 21.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp)
+                Text(
+                    text = strings.markHeader,
+                    color = p.ink,
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.3).sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
                 if (selection.count > 0) {
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(6.dp))
                     CountPill(ToastTemplates.selected(selection.count, strings.lang))
                 }
-                Spacer(Modifier.weight(1f))
+                Spacer(Modifier.width(2.dp))
                 Text(
                     text = strings.cancel,
                     color = p.ink,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
+                    maxLines = 1,
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
-                        .clickable { exit() }
+                        .clickable(enabled = !busy) { exit() }
                         .padding(horizontal = 10.dp, vertical = 8.dp),
                 )
             }
@@ -193,11 +208,11 @@ fun MarkScreen(
                             pinned = account.pinIndex != null,
                             permission = permsByAccount[account.id]?.minByOrNull { it.requestedAt },
                             selected = isSelected,
+                            enabled = !busy,
                             now = now,
                             onToggle = {
                                 selected = if (isSelected) validSelected - account.id else validSelected + account.id
                             },
-                            onLongClick = { onOpenAccount(account) },
                         )
                     }
                 }
@@ -273,7 +288,7 @@ fun MarkScreen(
                 g to memberAccounts
             }
         }
-        MuseSheet(onDismiss = { moveSheet = false }) {
+        MuseSheet(onDismiss = { if (!busy) moveSheet = false }) {
             Text(strings.moveTitle, color = p.ink, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
             Spacer(Modifier.height(4.dp))
             Text(strings.moveHint, color = p.sub, fontSize = 12.5.sp, lineHeight = 17.sp, modifier = Modifier.padding(start = 4.dp))
@@ -306,6 +321,7 @@ fun MarkScreen(
                             .background(p.option)
                             .clickable(enabled = !busy) {
                                 if (busy) return@clickable
+                                moveError = null
                                 busy = true
                                 scope.launch {
                                     val res = container.moveAccounts.invoke(validSelected, g.id)
@@ -315,7 +331,7 @@ fun MarkScreen(
                                         selected = emptySet()
                                         onExitToHome()
                                     } else {
-                                        moveError = strings.permissionFailed
+                                        moveError = strings.errMoveFailed
                                     }
                                 }
                             }
@@ -335,7 +351,7 @@ fun MarkScreen(
                 }
             }
             Spacer(Modifier.height(6.dp))
-            OutlinePillButton(text = strings.cancel, onClick = { moveSheet = false }, modifier = Modifier.fillMaxWidth(), height = 52.dp)
+            OutlinePillButton(text = strings.cancel, onClick = { moveSheet = false }, modifier = Modifier.fillMaxWidth(), height = 52.dp, enabled = !busy)
         }
     }
 }
@@ -356,9 +372,9 @@ private fun MarkRow(
     pinned: Boolean,
     permission: PendingPermissionEntity?,
     selected: Boolean,
+    enabled: Boolean,
     now: Long,
     onToggle: () -> Unit,
-    onLongClick: () -> Unit,
 ) {
     val p = LocalMusePalette.current
     val strings = LocalStrings.current
@@ -371,7 +387,7 @@ private fun MarkRow(
             .clip(shape)
             .background(if (selected) p.card else p.soft2)
             .then(if (selected) Modifier.border(1.5.dp, p.ink, shape) else Modifier.border(1.dp, p.line, shape))
-            .clickable(onClick = onToggle)
+            .clickable(enabled = enabled, onClick = onToggle)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

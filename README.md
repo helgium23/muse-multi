@@ -35,8 +35,9 @@ dengan manifest bertanda tangan Ed25519.
   pesan/balasan izin; nilai terakhir tetap tersimpan saat panel ditutup atau permintaan gagal. Bila Muse
   deploy ulang dan action id berubah, id baru dicari dari chunk JS yang sudah dimuat.
 - **Pengaturan** — tampilkan lingkaran, tema gelap, bahasa Indonesia/English, cek pembaruan otomatis
-  (maks. 1×/24 jam), bersihkan cache (tanpa menyentuh cookie/sesi dan APK di `cacheDir/updates/`),
-  ganti nama akun, Kunci Aplikasi (PIN 6 digit + biometrik opsional, timeout {0, 60, 300, 900} detik).
+  (switch, maks. 1×/24 jam), bersihkan cache (tanpa menyentuh cookie/sesi dan APK di `cacheDir/updates/`),
+  kelola akun & grup, Kunci Aplikasi (PIN 6 digit + biometrik opsional, Ubah PIN, timeout
+  {0, 60, 300, 900} detik).
 - **Pembaruan online** — manifest `update.json` bertanda tangan Ed25519; unduh APK, verifikasi SHA-256
   dan ukuran, lalu pasang lewat FileProvider (`ACTION_VIEW`). Mendukung update wajib, changelog, dan
   batas `minSupportedVersionCode`.
@@ -81,7 +82,9 @@ MockWebServer staging). Release build mematikan flag tersebut.
 .\gradlew.bat :tools:publish:test --tests "id.musemulti.publish.PublisherTest"
 ```
 
-Status terakhir: **383 tes `:app` + 11 tes `:tools:publish` = 394 tes lulus, 0 gagal**. Rincian per kelas,
+Status terakhir: **383 tes `:app` + 11 tes `:tools:publish` = 394 tes lulus, 0 gagal**. Audit UI,
+tombol, dan fungsi (29 Des 2026) memperbaiki sejumlah temuan (state updater, validasi per-field, undo
+`isNew`, retry login, tombol sibuk, aksesibilitas); rincian di [`docs/TESTING.md`](docs/TESTING.md). Rincian per kelas,
 pemetaan ID tes ke `PLAN-BACKEND.md`, batasan, dan rencana L2/L3 ada di [`docs/TESTING.md`](docs/TESTING.md).
 
 Belum ada `androidTest` (L2 instrumented) maupun tes Compose UI otomatis; pengujian emulator saat ini

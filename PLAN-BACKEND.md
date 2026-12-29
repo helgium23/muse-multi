@@ -589,10 +589,11 @@ Aturan verifikasi (`ManifestVerifier`, murni; tanda tangan diverifikasi lewat an
 - **Otomatis:** saat cold start (setelah startup gate purge, non-blocking) → `check(manual=false)` hanya jika `autoCheckUpdate == true` **dan** `now - lastUpdateCheckAt >= 86.400.000 ms` **dan** jaringan tersedia. `lastUpdateCheckAt` diperbarui hanya bila pengecekan **berhasil** (dapat `UpToDate` atau `Available`); gagal jaringan tidak memperbarui agar dicoba lain waktu. Otomatis tidak diulang dalam proses yang sama.
 - **Manual ("Cek Pembaruan"):** selalu boleh, mengabaikan throttle dan `dismissedUpdateVersionCode`; bila `Available` → banner tampil (dan feedback "Versi baru tersedia"); `UpToDate` → feedback "Aplikasi sudah versi terbaru"; gagal → pesan error ramah.
 - **"Nanti":** menyimpan `dismissedUpdateVersionCode = info.versionCode`; banner disembunyikan untuk versi itu (otomatis maupun tampilan Pengaturan setelah buka ulang). Tidak tersedia untuk update wajib (`Failure(CannotDismissMandatory)`). Bila versi lebih baru muncul lagi → tampil kembali.
-- **Wajib** (`effectiveMandatory`): banner/lembar update tidak bisa ditutup, tombol "Nanti" tidak ditampilkan, dan Beranda menampilkan layar/lembar update wajib sampai pengguna memulai unduh (tidak memblokir akses Pengaturan). Batasan ini diuji sebagai perilaku state, bukan UI.
+- **Wajib** (`effectiveMandatory`): banner/lembar update tidak bisa ditutup, tombol "Nanti" tidak ditampilkan, dan Beranda menampilkan lembar update wajib untuk state `Available(mandatory=true)`, `ReadyToInstall`, `AwaitingInstallPermission`, dan `Failed` (lembar tersembunyi sementara selama `Downloading`/`Verifying`/`Installing` karena progres tetap tampil di kartu Pengaturan, lalu muncul lagi bila gagal atau siap dipasang; tidak memblokir akses Pengaturan). Pada `ReadyToInstall` dengan izin belum ada, tombol lembar = `Buka Izin`; pada `Failed` non-retryable tombol = `Tutup` (`resetError()`). Batasan ini diuji sebagai perilaku state, bukan UI.
+- **Batal unduh:** `cancelDownload(): Boolean` mengembalikan `true` hanya bila unduhan benar-benar dibatalkan; feedback "Pembaruan dibatalkan" hanya ditampilkan saat `true`.
 - **Instalasi:** `ApkInstaller`:
   - `canRequestPackageInstalls()` true → intent `ACTION_VIEW` `content://id.musemulti.app.fileprovider/updates/<file>.apk` + MIME `application/vnd.android.package-archive` + `FLAG_GRANT_READ_URI_PERMISSION | FLAG_ACTIVITY_NEW_TASK` + `ClipData`; cek `resolveActivity` (bila null → `Failed(INSTALL, retryable=false)`).
-  - false → `openInstallPermissionSettings()`: `ACTION_MANAGE_UNKNOWN_APP_SOURCES` `package:id.musemulti.app`; setelah kembali (`onResume`) cek ulang; bila masih false → state tetap `AwaitingInstallPermission`.
+  - false → `openInstallPermissionSettings()`: `ACTION_MANAGE_UNKNOWN_APP_SOURCES` `package:id.musemulti.app`; setelah kembali (`onResume`) cek ulang; bila masih false → state tetap `AwaitingInstallPermission`. Saat state sudah `AwaitingInstallPermission`, tombol `Buka Izin` memanggil `openInstallPermissionSettings()` lagi untuk membuka ulang layar izin tanpa mengubah state; metode ini hanya valid di `ReadyToInstall`/`AwaitingInstallPermission`.
   - Setelah intent diluncurkan → `Installing` (tidak tahu hasil dari sistem); saat aplikasi dibuka lagi: bila `currentVersionCode >= info.versionCode` → bersihkan berkas APK & state `Idle`; bila belum → kembali `ReadyToInstall` (boleh pasang lagi).
 - **Kebersihan berkas:** `cacheDir/updates/muse-multi-<versionCode>.apk(.part)`. Saat cold start: hapus `*.part`; hapus APK yang versinya ≤ `currentVersionCode`. Unduhan tidak dilanjutkan antar proses (tanpa resume di v1.0).
 
@@ -649,7 +650,7 @@ data class LoginTicket(
 - `addExisting(ids)` dedupe dan mengabaikan akun yang sudah ber-grup (kandidat sudah difilter di `ObservePickCandidatesUseCase`); `addNew(accountId)` append; `remove(id)`; `setName(raw)`.
 - `CreateGroupUseCase(name, memberIds)` tetap memvalidasi ulang semuanya di dalam transaksi (nama valid & unik, ≥1 anggota, semua ada & belum ber-grup). `Conflict(MemberInGroup)` → ViewModel mem-filter ID yang sudah ber-grup dari draft dan menampilkan pesan.
 - **Back** dari layar Buat Grup membuang draft; akun baru tetap di Beranda dengan `isNew = 1`. **Proses mati** → draft hilang; akun yang sempat login tetap di Beranda. Tidak ada efek samping lain yang perlu di-rollback.
-- Setelah `CreateGroupUseCase` sukses: `isNew = 0` untuk semua anggota, draft dibersihkan, toast + Undo ditawarkan (§6.4).
+- Setelah `CreateGroupUseCase` sukses: `isNew = 0` untuk semua anggota, draft dibersihkan, toast + Undo ditawarkan (§6.4). Undo membuat ulang snapshot sebelum mutasi, termasuk `pinIndex`, `orderIndex`, dan `isNew` tiap anggota.
 
 ### 6.3 Kontrak state per layar
 | Layar (frame acuan) | UiState utama | Event / aksi | Backend utama |
@@ -680,10 +681,10 @@ data class LoginTicket(
 | `RestoreAccounts(snapshot)` | reinsert akun + membership + izin tertunda + `pinIndex/orderIndex` asli; hapus baris `pending_purges` terkait | `PurgeExecutor.runDue(profileNames)` |
 | `RemoveNewAccount(accountId)` | hapus akun (dari login baru) + insert `pending_purges(purgeAfter = now)` → `runDue()` | — (akun baru dipertahankan) |
 | `RemoveNewGroupMember(accountId, snapshot)` | hapus membership; pulihkan `pinIndex/orderIndex` (akun kembali ke Beranda, `isNew` tetap) | — |
-| `RestorePin(entries: id→pinIndex?)` | pulihkan `pinIndex` tiap akun (abaikan ID yang sudah tidak ada) | — |
-| `RestoreMemberships(entries, groupId?)` | hapus membership yang ditambahkan; pulihkan `pinIndex/orderIndex` | — |
+| `RestorePin(entries: id→pinIndex?, isNew)` | pulihkan `pinIndex` dan `isNew` tiap akun (abaikan ID yang sudah tidak ada) | — |
+| `RestoreMemberships(entries, groupId?)` | hapus membership yang ditambahkan; pulihkan `pinIndex/orderIndex/isNew` | — |
 | `RestoreGroup(snapshot: group + memberships + akun)` | reinsert grup + membership + `orderIndex` grup; pulihkan `pinIndex/orderIndex` anggota (grup yang dihapus dulu) | — |
-| `RemoveCreatedGroup(groupId, snapshot akun)` | hapus grup (cascade membership); pulihkan `pinIndex/orderIndex` anggota | — |
+| `RemoveCreatedGroup(groupId, snapshot akun)` | hapus grup (cascade membership); pulihkan `pinIndex/orderIndex/isNew` anggota | — |
 
 - Semua aksi memakai snapshot dari **sebelum** mutasi; bila ada baris hilang saat undo (mis. sudah dihapus proses lain), baris itu dilewati dan sisa undo tetap dijalankan.
 - **Konflik nama saat Undo** (mis. akun/grup baru dibuat dengan nama sama selama jendela 5 dtk): `undo()` gagal dengan `Conflict(NameTaken)` → offer langsung difinalisasi (penghapusan tetap berlaku) dan UI menampilkan pesan; data tidak setengah dipulihkan (transaksi di-rollback).
@@ -697,8 +698,8 @@ data class LoginTicket(
   2. Susun skrip dari konstanta selector (ID disisipkan lewat `JSON.stringify` dan dicocokkan dengan `data-*`/teks, **bukan** interpolasi bebas), jalankan `evaluateJavascript`; tunggu ack ≤ 5.000 ms.
   3. Ack sukses → `RefreshActivity` dipaksa (tanpa throttle) → `Resolved(outcome)`; setelah refresh, izin hilang dari daftar dan preview baru tersedia.
   4. Galat/timeout → `Failed(reason)`; izin tetap di daftar; UI menampilkan error + opsi "Buka sesi Muse" (layar sesi penuh di kartu izin).
-- State UI: `Pending` (tombol aktif) → `Responding` (kedua tombol disabled, spinner) → `Outcome` (kartu "Izin diberikan"/"Izin ditolak" + subjudul dari preview Muse, tombol kembali) atau `Error` (kembali ke `Pending` dengan pesan). Back selalu tersedia (kecuali saat `Responding`, back diabaikan).
-- `activityStale = true` → banner tipis "Data mungkin belum terbaru" + aksi "Muat ulang" (memanggil refresh manual); tidak ada izin palsu yang dibuat.
+- State UI: `Pending` (tombol aktif) → `Responding` (kedua tombol disabled, spinner) → `Outcome` (kartu "Izin diberikan"/"Izin ditolak" + subjudul dari preview Muse, tombol kembali) atau `Error` (kembali ke `Pending` dengan pesan). Selama satu respons berjalan (`respondingId != null`), tombol `Izinkan`/`Tolak` pada semua kartu izin lain juga nonaktif (`busy` global) dan Back diabaikan. Back selalu tersedia pada state lain.
+- `activityStale = true` → banner tipis "Data mungkin belum terbaru" + aksi "Muat ulang" yang dapat di-tap: membuka panel sesi bila masih tertutup dan memicu refresh paksa segera setelah WebView siap (`reloadRequested` → `refreshAll(true)`); tidak ada izin palsu yang dibuat.
 - Composer: `composerText` lokal; `sendMessage` hanya untuk `ChatController` mode `INJECT`; bila spike memilih `OPEN_SESSION`, composer diganti tombol "Buka percakapan di Muse" (layar sesi) dan backend `ChatController` tidak diimplementasikan.
 
 ### 6.6 State updater ↔ kartu "Pembaruan Online" di Pengaturan
@@ -708,15 +709,16 @@ data class LoginTicket(
 | `Checking` (dipicu manual) | judul "Memeriksa pembaruan…" + indikator | — | otomatis tidak menampilkan apa pun |
 | `Available(info, mandatory = false)` | "Versi <versionName> tersedia"; deskripsi `<changelog[0]> · <size>` | `Unduh` + `Nanti` | Nanti → `dismiss()` (§5.3) |
 | `Available(info, mandatory = true)` | sama; label `Wajib` | `Unduh` saja | `dismiss()` ditolak; Beranda menampilkan lembar wajib sampai unduhan dimulai |
-| `Downloading(percent, bytes)` | judul "Mengunduh… N%" + progress | `Batal` | percent monoton naik; batal → `Idle`, file dihapus |
+| `Downloading(percent, bytes)` | judul "Mengunduh… N%" + progress | `Batal` | percent monoton naik; batal → `Idle`, file dihapus; feedback "Pembaruan dibatalkan" hanya bila `cancelDownload()` mengembalikan `true` |
 | `Verifying` | "Memverifikasi unduhan…" | — | dibatasi beberapa detik; tidak bisa dibatalkan |
-| `ReadyToInstall` | "Siap dipasang · <size>" | `Pasang` | APK sudah cocok SHA-256 & ukuran |
-| `AwaitingInstallPermission` | "Izinkan pemasangan aplikasi" | `Buka Izin` | membuka `ACTION_MANAGE_UNKNOWN_APP_SOURCES` |
+| `ReadyToInstall` | "Siap dipasang · <size>" | `Pasang` (atau `Buka Izin` bila `needsPermission`) | APK sudah cocok SHA-256 & ukuran; tombol `Nanti` tidak dirender pada state ini |
+| `AwaitingInstallPermission` | "Izinkan pemasangan aplikasi" | `Buka Izin` | membuka `ACTION_MANAGE_UNKNOWN_APP_SOURCES`; tombol memanggil `openInstallPermissionSettings()` lagi untuk membuka ulang pengaturan izin (state tetap); baris bawah menampilkan ukuran siap pasang |
 | `Installing` | "Membuka pemasang…" | — | status akhir diketahui saat aplikasi dibuka lagi |
 | `Failed(stage, error, retryable)` | pesan sesuai tahap (`CHECK`/`DOWNLOAD`/`VERIFY`/`PERMISSION`/`INSTALL`) | `Coba Lagi` (retryable) atau `Tutup` | `Tutup` → `resetError()`; untuk `CHECK` retry memanggil `check(manual = true)` |
 
 - Ukuran berkas diformat `FileSizeFormatter` (ID/EN): `< 1 KB` → "N B"; `< 1 MB` → "N KB"; selain itu `x,y MB` (ID koma, EN titik) 1 desimal bila < 10 MB, tanpa desimal di atasnya; ≥ 1024 MB → GB (`T-I18N-11`). `changelog` kosong → deskripsi hanya ukuran.
 - `UpdateManager.feedback: SharedFlow<UpdateFeedback>` untuk umpan balik baris `Cek Pembaruan` dan error ketukan `Unduh` (snackbar), terpisah dari kartu.
+- Baris `Cek Pembaruan Otomatis` (switch, satu baris dapat di-tap) memanggil `SetAutoCheckUpdateUseCase`; saat nonaktif, subjudul baris `Cek Pembaruan` dan teks bawah kartu `Idle` memakai copy "Cek otomatis nonaktif"/"Auto-check is off". Baris `Cek Pembaruan` dinonaktifkan selama `Checking`/`Downloading`/`Verifying`/`ReadyToInstall`/`AwaitingInstallPermission`/`Installing`; baris `Unduh`, `Pasang`, `Buka Izin`, `Nanti`, dan `Batal` tetap dapat di-tap selama state-nya relevan.
 - `check(manual = false)` dipanggil `UpdateScheduler.onColdStart()` setelah `StartupGate` selesai; `check(manual = true)` dari baris Pengaturan. Saat `Checking`/`Downloading`/`Verifying`, permintaan `check` diabaikan (tidak ada dua job paralel).
 - Saat aplikasi dibuka kembali setelah `Installing`: `onAppStartup()` membandingkan `BuildConfig.VERSION_CODE` dengan versi target yang tersimpan di memori/file nama; bila sudah ≥ target → hapus APK, state `Idle`, emisi feedback "Pembaruan terpasang" (bila dilacak); bila belum → `ReadyToInstall` (dengan izin bila perlu).
 
@@ -861,7 +863,7 @@ Aturan deterministik:
 | ID | Kasus | Ekspektasi |
 |---|---|---|
 | T-GRP-01 | Create grup 1 anggota | grup `orderIndex=max+1`, membership posisi 0, `pinIndex=NULL`, `isNew=0`, undo ditawarkan |
-| T-GRP-02 | Create grup multi anggota | posisi sesuai urutan `memberIds`; semua hilang dari Beranda; anggota pinned ikut `pinIndex=NULL` |
+| T-GRP-02 | Create grup multi anggota | posisi sesuai urutan `memberIds`; semua hilang dari Beranda; anggota pinned ikut `pinIndex=NULL`, `isNew=0`; undo memulihkan `pinIndex/orderIndex/isNew` |
 | T-GRP-03 | Create nama kosong / 33 code point / invalid | `Validation`; tidak ada baris grup/membership |
 | T-GRP-04 | Create nama bentrok grup lain / akun | `Invalid(TAKEN)` |
 | T-GRP-05 | Create tanpa anggota | `Validation(NoMembers)` |
@@ -910,10 +912,10 @@ Aturan deterministik:
 | T-UND-09 | `undo(staleOfferId)` setelah offer diganti | diabaikan; perintah baru tidak terpengaruh |
 | T-UND-10 | Selama jendela delete aktif | `engine.purgeProfileNow`/`deleteProfile` tidak pernah dipanggil |
 | T-UND-11 | `UndoManager` baru tanpa offer (simulasi proses mati) | `current=null`; data mengikuti state Room; `pending_purges` dibereskan startup gate |
-| T-UND-12 | Undo TogglePin (PIN dan UNPIN) | semua `pinIndex` kembali persis (termasuk NULL); akun yang hilang dilewati |
-| T-UND-13 | Undo MoveAccountsToGroup | membership terhapus; `pinIndex/orderIndex` pulih; akun kembali ke posisi Beranda semula |
-| T-UND-14 | Undo CreateGroup | grup & membership terhapus; `pinIndex/orderIndex` anggota pulih; anggota kembali ke Beranda |
-| T-UND-15 | Undo AddMembers | hanya ID yang ditambah dilepas; pin/order pulih; anggota grup lain tidak tersentuh |
+| T-UND-12 | Undo TogglePin (PIN dan UNPIN) | semua `pinIndex` kembali persis (termasuk NULL) dan `isNew` pulih; akun yang hilang dilewati |
+| T-UND-13 | Undo MoveAccountsToGroup | membership terhapus; `pinIndex/orderIndex/isNew` pulih; akun kembali ke posisi Beranda semula |
+| T-UND-14 | Undo CreateGroup | grup & membership terhapus; `pinIndex/orderIndex/isNew` anggota pulih; anggota kembali ke Beranda |
+| T-UND-15 | Undo AddMembers | hanya ID yang ditambah dilepas; `pinIndex/orderIndex/isNew` pulih; anggota grup lain tidak tersentuh |
 | T-UND-16 | Undo DeleteGroup | grup + membership posisi semula + `orderIndex` grup pulih; `orderIndex/pinIndex` anggota pulih |
 | T-UND-17 | Timer vs undo bersamaan; exception di `finalize` | `finalize` dipanggil tepat sekali; exception ditangkap & dicatat; slot tetap bersih |
 | T-UND-18 | Dua coroutine (`offer` & `undo`) berjalan bersamaan | serialisasi `ActionGate`; hasil akhir konsisten, tanpa deadlock |
@@ -1076,7 +1078,7 @@ Aturan deterministik:
 | T-UPD-SM-15 | `cancelDownload()` saat Downloading; saat state lain | koneksi ditutup, `.part` dihapus, state `Idle`; state lain → diabaikan |
 | T-UPD-SM-16 | `download()` sebelum `Available` / double tap | diabaikan / satu job |
 | T-UPD-SM-17 | `install()` saat `ReadyToInstall` + izin ada | `FakeInstaller.install` dipanggil dengan URI content FileProvider; state `Installing` |
-| T-UPD-SM-18 | `install()` tanpa izin → `onInstallPermissionResult` | `openInstallPermissionSettings` dipanggil; izin true → install; masih false → tetap `AwaitingInstallPermission` |
+| T-UPD-SM-18 | `install()` tanpa izin → `onInstallPermissionResult`; `openInstallPermissionSettings()` ulang dari `AwaitingInstallPermission` | `openInstallPermissionSettings` dipanggil; izin true → install; masih false → tetap `AwaitingInstallPermission`; panggilan ulang hanya valid di `ReadyToInstall`/`AwaitingInstallPermission` dan tidak mengubah state |
 | T-UPD-SM-19 | `resolveActivity` null | `Failed(INSTALL, retryable=false)` |
 | T-UPD-SM-20 | Startup setelah `Installing`: versi sekarang ≥ target; belum | file dihapus & `Idle`; kembali `ReadyToInstall` |
 | T-UPD-SM-21 | Cleanup cold start | `*.part` dihapus; `.apk` versi ≤ current dihapus; `.apk` versi > current dipertahankan; state `Idle` |
@@ -1246,7 +1248,7 @@ Setiap baris adalah satu tes UI `T-UI-<SCR>-<nn>` (L1, Compose-Robolectric denga
 | 2 | Ikon Pengaturan (`nav_settings`, aria `Pengaturan`) | Tap dari Beranda | Navigasi ke Pengaturan; `SettingsViewModel` mengumpulkan prefs + `UpdateManager.state`; **tidak** memicu cek pembaruan | `T-UI-NAV-02` |
 | 3 | Pil `+ Tambah Akun`/`+ Add Account` (`nav_add_pill`) | Tap dari Beranda atau Pengaturan | Sheet Tambah Akun terbuka; layar asal & state-nya tetap | `T-UI-NAV-03` |
 | 4 | Tombol Back sistem di root | Back di Beranda / Pengaturan | Beranda → activity selesai (bukan crash); Pengaturan → kembali ke Beranda; sheet/dialog yang terbuka ditutup lebih dulu | `T-UI-NAV-04` |
-| 5 | Lembar update wajib *(belum di prototipe)* | Muncul di Beranda saat `Available(mandatory=true)` dan belum diunduh | `Unduh` → `download()` (lembar hilang saat `Downloading`); `Buka Pengaturan` → route Pengaturan; Back/scrim tidak menutup; tidak muncul untuk update non-wajib | `T-UI-NAV-05`, `T-UPD-SM-08` |
+| 5 | Lembar update wajib *(belum di prototipe)* | Muncul di Beranda untuk `Available(mandatory=true)`, `ReadyToInstall`, `AwaitingInstallPermission`, dan `Failed`; tersembunyi sementara selama `Downloading`/`Verifying`/`Installing` (progres di kartu Pengaturan) | `Unduh` → `download()`; `Pasang`/`Buka Izin` → `installUpdate()` (`ReadyToInstall` dengan izin belum ada → `Buka Izin`); `AwaitingInstallPermission` → buka ulang pengaturan izin; `Failed` retryable → `Coba Lagi`, non-retryable → `Tutup` (`resetError()`); Back/scrim tidak menutup; tidak muncul untuk update non-wajib | `T-UI-NAV-05`, `T-UPD-SM-08` |
 | 6 | Semua layar dalam `id` & `en` | Render tiap layar/sheet/dialog dengan `language=en` | Tidak ada teks Indonesia yang tertinggal; label tombol & judul sesuai `STR.en`; pluralisasi benar | `T-UI-I18N-01` |
 | 7 | Pluralisasi jumlah | Render 0/1/2 akun, "N dipilih", "dari N akun", toast tunggal/jamak | Bentuk tunggal/jamak ID & EN benar | `T-UI-I18N-02`, `T-I18N-05/12` |
 | 8 | Ganti bahasa saat sheet/dialog terbuka | Pilih English di sheet Bahasa | Teks sheet & layar di belakangnya berubah seketika tanpa restart | `T-UI-I18N-03` |
@@ -1300,10 +1302,10 @@ Setiap baris adalah satu tes UI `T-UI-<SCR>-<nn>` (L1, Compose-Robolectric denga
 | 2 | Input `Label akun (opsional)` | Ketik ≤ 48; 49; kosong | Draft label; validasi `validateLabel`; error inline; tidak wajib | `T-UI-PF-02`, `T-VAL-09…11` |
 | 3 | 6 swatch warna (indigo, coral, teal, violet, gold, slate) | Tap tiap swatch | `avatarKey` tunggal berubah; ring pindah; gradien pratinjau berubah; tidak memanggil backend | `T-UI-PF-03`, `T-VAL-15` |
 | 4 | CTA `Buat Profil & Lanjut Login` (aria `CTA · Lanjut Login`) | Tap dengan data valid | `BeginNewAccountUseCase(draft, target)`: 1 akun `PENDING_LOGIN` + tiket; route Login; target sesuai asal (`Home`/`ExistingGroup`/`GroupDraft`) | `T-UI-PF-04`, `T-ACC-01/03/04` |
-| 5 | CTA dengan nama invalid/terpakai | Tap | Tidak ada baris/tiket; error inline; tetap di form | `T-UI-PF-05`, `T-ACC-02` |
-| 6 | Tombol Kembali | Tap | Kembali ke asal; draft dibuang; tidak ada perubahan DB; masuk lagi → form kosong | `T-UI-PF-06` |
-| 7 | IME action `Done`/`Next` pada input | Tekan Done di nama/label | Memvalidasi lalu memicu aksi yang sama dengan CTA | `T-UI-PF-07` |
-| 8 | CTA double tap | Dua tap cepat | Satu akun pending, satu tiket, satu navigasi | `T-UI-PF-08`, `T-ACC-05` |
+| 5 | CTA dengan nama invalid/terpakai | Tap | Tidak ada baris/tiket; error inline + border merah hanya pada field yang tidak valid; tetap di form; nama terpakai divalidasi ulang segar terhadap daftar terbaru | `T-UI-PF-05`, `T-ACC-02` |
+| 6 | Tombol Kembali | Tap / Back saat submit berjalan | Kembali ke asal; draft dibuang; tidak ada perubahan DB; masuk lagi → form kosong; Back diabaikan selama submit | `T-UI-PF-06` |
+| 7 | IME action `Done`/`Next` pada input | Tekan Next di nama, Done di label | Next memindahkan fokus ke label; Done memvalidasi lalu memicu aksi yang sama dengan CTA; bidang yang tidak valid difokuskan/ditandai | `T-UI-PF-07` |
+| 8 | CTA double tap / swatch saat submit | Dua tap cepat | Satu akun pending, satu tiket, satu navigasi; swatch nonaktif selama submit | `T-UI-PF-08`, `T-ACC-05` |
 | 9 | Varian judul `Anggota Baru` (dari grup/draft) | Buka dari sheet Tambah Anggota | Judul/teks sesuai konteks; target tiket `ExistingGroup`/`GroupDraft`; helper tetap | `T-UI-PF-09` |
 | 10 | Pratinjau monogram | Nama kosong, emoji, huruf kecil | `Monogram.from(name)`: grapheme pertama uppercase; kosong → `?`; tidak pernah crash | `T-UI-PF-10` |
 
@@ -1322,15 +1324,16 @@ Setiap baris adalah satu tes UI `T-UI-<SCR>-<nn>` (L1, Compose-Robolectric denga
 | 9 | Login sukses akun `NEEDS_LOGIN` (relogin) | Detektor | `ACTIVE`; posisi/nama tetap; kembali ke layar asal tanpa toast Undo | `T-UI-LOGIN-09`, `T-ACC-15` |
 | 10 | Popup login (child WebView) | Popup terbuka & login selesai di popup | Child dalam activity yang sama, profil sama; setelah popup tertutup, halaman parent selesai → detektor mengevaluasi; sukses memicu `CompleteLogin` | `T-UI-LOGIN-10`, `T-INS-04` |
 | 11 | Error muat / offline | Host palsu state Error | UI error dengan `Coba Lagi` (reload) dan `Tutup` (= Kembali/Cancel); tidak crash | `T-UI-LOGIN-11` |
-| 12 | Aksi manual `Saya sudah login` *(hanya bila flag fallback aktif)* | Tap → konfirmasi | `SessionStateDetector.forceActive()` + `CompleteLogin`; tanpa flag → tidak dirender | `T-UI-LOGIN-12`, `T-SESS-12` |
+| 12 | Aksi manual `Saya sudah login` *(hanya bila flag fallback aktif)* | Tap → konfirmasi | `SessionStateDetector.forceActive()` + `CompleteLogin`; tanpa flag → tidak dirender; completion yang gagal sementara dicoba ulang otomatis tiap 3 dtk tanpa menghentikan polling | `T-UI-LOGIN-12`, `T-SESS-12` |
 | 13 | Deteksi ganda / recompose | Sinyal sukses berulang | `CompleteLogin` idempoten; tidak ada toast/undo/navigasi ganda | `T-UI-LOGIN-13`, `T-ACC-16` |
+| 14 | Kegagalan sementara `CompleteLogin` / `identityScript` | `CompleteLogin` mengembalikan `Failure`/exception | Banner error merah di atas WebView (dapat di-tap untuk coba lagi) + retry otomatis tiap 3 dtk; polling `SessionStateDetector` tidak berhenti; sukses berikutnya menutup banner dan lanjut normal | `T-UI-LOGIN-14` |
 
 ### 8.7 Layar Izin & Chat (`65 Izin & Chat`, `66 Izin diberikan`, `67 Izin ditolak`)
 
 | # | Kontrol | Aksi | Backend & hasil | Tes |
 |---|---|---|---|---|
-| 1 | Tombol Kembali (native) | Tap saat `Pending`/`Outcome` | Kembali ke layar asal; tidak ada mutasi; `Responding` → back diabaikan | `T-UI-CHAT-01` |
-| 2 | `Tolak`/`Deny` | Tap | State `Responding` (kedua tombol nonaktif); `PermissionResponder.respond(DENY)` → ack + refresh; izin hilang; kartu hasil "Izin ditolak" + subjudul preview Muse | `T-UI-CHAT-02`, `T-PERM-02` |
+| 1 | Tombol Kembali (native) | Tap saat `Pending`/`Outcome`; Back sistem saat panel sesi terbuka/tertutup | Kembali ke layar asal; panel sesi tertutup lebih dulu; tidak ada mutasi; saat `Responding` tombol & Back diabaikan | `T-UI-CHAT-01` |
+| 2 | `Tolak`/`Deny` | Tap | State `Responding` (kedua tombol nonaktif, tombol pada kartu izin lain juga nonaktif); `PermissionResponder.respond(DENY)` → ack + refresh; izin hilang; kartu hasil "Izin ditolak" + subjudul preview Muse | `T-UI-CHAT-02`, `T-PERM-02` |
 | 3 | `Izinkan`/`Allow` | Tap | Idem dengan `ALLOW`; kartu "Izin diberikan" + preview "Email terkirim…" | `T-UI-CHAT-03`, `T-PERM-01` |
 | 4 | `Izinkan`/`Tolak` double tap | Dua tap cepat | Single-flight: satu panggilan respond, satu refresh, satu outcome | `T-UI-CHAT-04`, `T-PERM-07` |
 | 5 | Respons gagal/timeout | Fake session timeout | Pesan error + tombol `Coba Lagi`/kembali ke `Pending`; izin tetap di daftar; tombol aktif kembali | `T-UI-CHAT-05`, `T-PERM-05/06/10` |
@@ -1338,7 +1341,7 @@ Setiap baris adalah satu tes UI `T-UI-<SCR>-<nn>` (L1, Compose-Robolectric denga
 | 7 | Composer `Tulis pesan ke Muse…` | Ketik teks; kosongkan; 2001 char | Draft lokal; tombol Kirim aktif hanya bila non-blank & sesi `ACTIVE`; batas 2000 | `T-UI-CHAT-07`, `T-CHAT-02` |
 | 8 | Tombol Kirim (lingkaran panah) | Tap; double tap; saat gagal | `ChatController.sendMessage` (mode `INJECT`): sukses → draft dibersihkan + refresh; gagal → draft dipertahankan + error; double tap → satu kirim | `T-UI-CHAT-08`, `T-CHAT-01/03/04` |
 | 9 | Ikon mikrofon | Tap | P1: mode `OPEN_SESSION` → ikon tidak berfungsi (atau membuka sesi); mode `INJECT` → sesuai spike (site path); tidak ada perekaman native tanpa izin | `T-UI-CHAT-09` |
-| 10 | Banner `Data mungkin belum terbaru` + `Muat ulang` *(belum di prototipe)* | Ekstraksi gagal 3× lalu sukses | Banner muncul saat `stale=true`; tap memicu ekstraksi ulang; hilang saat sukses; tanpa izin palsu | `T-UI-CHAT-10`, `T-EXT-13` |
+| 10 | Banner `Data mungkin belum terbaru` + `Muat ulang` *(belum di prototipe)* | Ekstraksi gagal 3× lalu sukses | Banner muncul saat `stale=true` dan dapat di-tap (ikon Refresh + `Muat ulang`); tap membuka panel sesi bila tertutup lalu memicu refresh paksa segera setelah WebView siap (`reloadRequested` → `refreshAll(true)`); hilang saat sukses; tanpa izin palsu | `T-UI-CHAT-10`, `T-EXT-13` |
 | 11 | Back dari kartu hasil | Tap Kembali | Beranda/Halaman Grup menampilkan preview baru; badge izin hilang; total unread/token ikut berubah | `T-UI-CHAT-11`, `T-EXT-14` |
 | 12 | Sesi tidak aktif (mis. anggota grup `NEEDS_LOGIN`) | Buka chat anggota | Composer & tombol izin nonaktif; tombol `Masuk lagi` membuka layar Login (relogin) | `T-UI-CHAT-12`, `T-ACC-20` |
 
@@ -1348,21 +1351,23 @@ Setiap baris adalah satu tes UI `T-UI-<SCR>-<nn>` (L1, Compose-Robolectric denga
 |---|---|---|---|---|
 | 1 | Kartu Pembaruan Online — state `Available` non-wajib | State di-set `Available(info, mandatory=false)` | Kartu tampil: eyebrow `PEMBARUAN ONLINE`, judul "Versi `<versionName>` tersedia", deskripsi `<changelog[0]> · <size>`, pil `Unduh` + `Nanti` | `T-UI-SET-01` |
 | 2 | `Unduh`/`Download` | Tap; double tap | `UpdateManager.download()`: kartu → progress persen + tombol `Batal`; satu job; file di `cacheDir/updates/*.part` | `T-UI-SET-02`, `T-UPD-SM-10/16` |
-| 3 | `Batal` saat mengunduh | Tap | `cancelDownload()`: koneksi ditutup, `.part` dihapus, state `Idle`, kartu hilang | `T-UI-SET-03`, `T-UPD-SM-15` |
+| 3 | `Batal` saat mengunduh | Tap | `cancelDownload()`: koneksi ditutup, `.part` dihapus, state `Idle`, kartu hilang; toast "Pembaruan dibatalkan" hanya bila `cancelDownload()` mengembalikan `true` | `T-UI-SET-03`, `T-UPD-SM-15` |
 | 4 | `Nanti`/`Later` | Tap | `dismiss()`: `dismissedUpdateVersionCode=vc`, kartu hilang, tetap hilang setelah restart & auto check; cek manual memunculkannya lagi | `T-UI-SET-04`, `T-UPD-SM-06/07` |
 | 5 | Kartu `Available` wajib | State `mandatory=true` | Label `Wajib`; tombol `Nanti` tidak dirender; kartu tidak dapat ditutup; unduh tetap bisa dimulai | `T-UI-SET-05`, `T-UPD-SM-08` |
-| 6 | Kartu `ReadyToInstall`/`AwaitingInstallPermission`/`Installing` | State sesuai | `Pasang` → `install()`; tanpa izin → `Buka Izin` → `openInstallPermissionSettings()`; kembali dengan izin → installer terbuka; `Installing` → teks "Membuka pemasang…" | `T-UI-SET-06`, `T-UPD-SM-17/18/19` |
-| 7 | Kartu `Failed` | State `Failed(stage, retryable)` | Pesan sesuai tahap; `Coba Lagi` memanggil aksi yang relevan; `Tutup` → `resetError()`; `UpToDate` → kartu tidak dirender | `T-UI-SET-07`, `T-UPD-SM-05/11/13` |
-| 8 | Switch `Baris lingkaran akun` | Tap on→off→on | `SetShowCirclesUseCase`; pref tersimpan; Beranda mengikuti tanpa restart; idempoten | `T-UI-SET-08`, `T-PREF-02` |
-| 9 | Switch `Tema Gelap` | Tap | `SetDarkThemeUseCase`; seluruh UI & status bar berubah tema seketika; tersimpan | `T-UI-SET-09`, `T-UI-THEME-01` |
+| 6 | Kartu `ReadyToInstall`/`AwaitingInstallPermission`/`Installing` | State sesuai | `ReadyToInstall`: pil `Pasang` (atau `Buka Izin` bila izin belum ada), tanpa `Nanti`; `Pasang` → `install()`; tanpa izin → `Buka Izin` → `openInstallPermissionSettings()`; `AwaitingInstallPermission` tetap menampilkan aksi `Buka Izin` untuk membuka ulang pengaturan izin tanpa mengubah state; kembali dengan izin → installer terbuka; `Installing` → teks "Membuka pemasang…" | `T-UI-SET-06`, `T-UPD-SM-17/18/19` |
+| 7 | Kartu `Failed` | State `Failed(stage, retryable)` | Pesan sesuai tahap; `Coba Lagi` hanya dirender bila `retryable`; `Tutup` → `resetError()`; `UpToDate` → kartu tidak dirender | `T-UI-SET-07`, `T-UPD-SM-05/11/13` |
+| 8 | Baris & switch `Baris lingkaran akun` | Tap baris atau switch (on→off→on) | `SetShowCirclesUseCase`; pref tersimpan; Beranda mengikuti tanpa restart; idempoten | `T-UI-SET-08`, `T-PREF-02` |
+| 9 | Baris & switch `Tema Gelap` | Tap baris atau switch | `SetDarkThemeUseCase`; seluruh UI & status bar berubah tema seketika; tersimpan | `T-UI-SET-09`, `T-UI-THEME-01` |
 | 10 | Baris `Bahasa` (nilai `Indonesia`/`English` + chevron) | Tap | Sheet Bahasa terbuka; nilai kanan sesuai pref | `T-UI-SET-10`, `T-UI-LANG-01…04` |
-| 11 | Switch `Kunci Aplikasi` (P1) | Tap saat nonaktif → setup PIN; tap saat aktif | Nonaktif tanpa PIN → buka alur setup PIN; batal → tetap nonaktif; sukses → `setEnabled(true,pin)`; aktif → minta verifikasi sebelum menonaktifkan | `T-UI-SET-11`, `T-LOCK-02/03/13` |
-| 12 | Baris `Kunci Otomatis` (P1) | Tap | Sheet opsi `{Segera, 1 menit, 5 menit, 15 menit}`; memilih → `autoLockTimeoutSec` & subjudul berubah; saat kunci nonaktif → baris nonaktif dengan petunjuk | `T-UI-SET-12`, `T-UI-MISC-06`, `T-LOCK-08` |
-| 13 | Baris `Kelola Akun & Grup` | Tap | Route Tandai; Back → kembali ke Pengaturan | `T-UI-SET-13`, `T-UI-MARK-09` |
-| 14 | Baris `Hapus Cache` | Tap; double tap | `ClearCacheUseCase`: indikator sibuk → feedback "Cache dibersihkan · `<size>`" / "Cache sudah bersih"; engine `clearHttpCache` dipanggil; `updates/` utuh; tidak logout | `T-UI-SET-14`, `T-CACHE-01…08` |
-| 15 | Baris `Cek Pembaruan` | Tap saat idle; tap saat Checking | `check(manual=true)`: kartu "Memeriksa pembaruan…" → feedback "Aplikasi sudah versi terbaru"/kartu Available/pesan gagal; tombol nonaktif selama Checking | `T-UI-SET-15`, `T-UPD-SM-04/05/09` |
-| 16 | Baris `Tentang Muse Multi` | Tap | Sheet/route Tentang: nama aplikasi, `Versi <versionName> (<versionCode>)`, paket; Back menutup | `T-UI-SET-16`, `T-INFO-01/02` |
-| 17 | Persistensi & tata letak | Ubah semua toggle, recreate activity | Semua nilai & tampilan kartu kembali sesuai preferensi; kartu update mengikuti state `UpdateManager` terbaru | `T-UI-SET-17`, `T-PREF-08` |
+| 11 | Baris & switch `Kunci Aplikasi` (P1) | Tap baris/switch saat nonaktif → setup PIN; saat aktif → verifikasi PIN | Nonaktif tanpa PIN → buka alur setup PIN; batal → tetap nonaktif; sukses → `setEnabled(true,pin)`; aktif → minta verifikasi sebelum menonaktifkan | `T-UI-SET-11`, `T-LOCK-02/03/13` |
+| 12 | Baris `Ubah PIN` (P1, hanya saat kunci aktif) | Tap | Membuka `PinFlow.CHANGE` (PIN saat ini → PIN baru → ulangi); sukses → `AppLockManager.changePin` + toast "PIN diubah"/"PIN updated"; batal → PIN lama tetap; baris tidak dirender saat kunci nonaktif | `T-UI-SET-12`, `T-LOCK-13` |
+| 13 | Baris `Kunci Otomatis` (P1) | Tap | Sheet opsi `{Segera, 1 menit, 5 menit, 15 menit}`; memilih → `autoLockTimeoutSec` & subjudul berubah; saat kunci nonaktif → baris nonaktif dengan petunjuk | `T-UI-SET-13`, `T-UI-MISC-06`, `T-LOCK-08` |
+| 14 | Baris `Kelola Akun & Grup` | Tap | Route Tandai; Back → kembali ke Pengaturan | `T-UI-SET-14`, `T-UI-MARK-09` |
+| 15 | Baris `Hapus Cache` | Tap; double tap | `ClearCacheUseCase`: indikator sibuk → feedback "Cache dibersihkan · `<size>`" / "Cache sudah bersih"; engine `clearHttpCache` dipanggil; `updates/` utuh; tidak logout | `T-UI-SET-15`, `T-CACHE-01…08` |
+| 16 | Baris & switch `Cek Pembaruan Otomatis` | Tap baris atau switch (on→off→on) | `SetAutoCheckUpdateUseCase`: pref `autoCheckUpdate` tersimpan dan menentukan cek otomatis cold start; saat nonaktif subjudul baris `Cek Pembaruan` dan teks bawah kartu `Idle` menjadi "Cek otomatis nonaktif"/"Auto-check is off"; saat aktif kembali memakai copy normal | `T-UI-SET-16`, `T-PREF-09` |
+| 17 | Baris `Cek Pembaruan` | Tap saat idle; tap saat Checking/Downloading/Verifying/ReadyToInstall/AwaitingInstallPermission/Installing | `check(manual=true)`: kartu "Memeriksa pembaruan…" → feedback "Aplikasi sudah versi terbaru"/kartu Available/pesan gagal; baris nonaktif selama proses pembaruan berjalan | `T-UI-SET-17`, `T-UPD-SM-04/05/09` |
+| 18 | Baris `Tentang Muse Multi` | Tap | Sheet/route Tentang: nama aplikasi, `Versi <versionName> (<versionCode>)`, paket; Back menutup | `T-UI-SET-18`, `T-INFO-01/02` |
+| 19 | Persistensi & tata letak | Ubah semua toggle, recreate activity | Semua nilai & tampilan kartu kembali sesuai preferensi; kartu update mengikuti state `UpdateManager` terbaru | `T-UI-SET-19`, `T-PREF-08` |
 
 ### 8.9 Sheet Bahasa (`77 Bahasa` + varian)
 
@@ -1378,8 +1383,8 @@ Setiap baris adalah satu tes UI `T-UI-<SCR>-<nn>` (L1, Compose-Robolectric denga
 
 | # | Kontrol | Aksi | Backend & hasil | Tes |
 |---|---|---|---|---|
-| 1 | Tombol Kembali | Tap | Kembali ke Beranda/layar asal; state tidak berubah | `T-UI-GRP-01` |
-| 2 | `⋯` Opsi grup (aria `Opsi grup`) | Tap | Sheet Opsi Grup terbuka | `T-UI-GRP-02` |
+| 1 | Tombol Kembali | Tap / Back sistem (termasuk saat hapus grup berjalan) | Kembali ke Beranda/layar asal; state tidak berubah; tombol & Back diabaikan selama penghapusan grup berjalan | `T-UI-GRP-01` |
+| 2 | `⋯` Opsi grup (aria `Opsi grup`) | Tap saat tidak sibuk | Sheet Opsi Grup terbuka; ikon nonaktif selama penghapusan grup berjalan | `T-UI-GRP-02` |
 | 3 | Tombol `Tambah Anggota` | Tap | Sheet Tambah Anggota mode `ExistingGroup(groupId)` | `T-UI-GRP-03` |
 | 4 | Baris anggota (aria `Baris · <nama>`) | Tap | `OpenSessionUseCase` untuk anggota → layar chat/sesi; `isNew` anggota dibersihkan; anggota `NEEDS_LOGIN` → layar login relogin | `T-UI-GRP-04`, `T-ACC-20` |
 | 5 | Kartu `Total sisa token` & subjudul header | Render dari state; refresh aktivitas | `totalTokens` = Σ token non-null; `dari N akun` = jumlah anggota; tanpa token → nilai kosong/`—` tanpa crash; update live lewat `ObserveGroupDetailUseCase` | `T-UI-GRP-05`, `T-GRP-22` |
@@ -1400,7 +1405,7 @@ Setiap baris adalah satu tes UI `T-UI-<SCR>-<nn>` (L1, Compose-Robolectric denga
 | # | Kontrol | Aksi | Backend & hasil | Tes |
 |---|---|---|---|---|
 | 1 | `Batal`/`Cancel` | Tap | Dialog & sheet tertutup; grup & anggota utuh | `T-UI-GDEL-01` |
-| 2 | `Hapus Grup`/`Delete Group` (konfirmasi) | Tap | `DeleteGroupUseCase`: grup hilang, anggota kembali ke Beranda di depan (unpinned, urut posisi), sesi utuh; navigasi ke Beranda; toast "Grup dihapus · N akun kembali" + Urungkan | `T-UI-GDEL-02`, `T-GRP-14/19` |
+| 2 | `Hapus Grup`/`Delete Group` (konfirmasi) | Tap | `DeleteGroupUseCase`: grup hilang, anggota kembali ke Beranda di depan (unpinned, urut posisi), sesi utuh; navigasi ke Beranda; toast "Grup dihapus · N akun kembali" + Urungkan; bila use case gagal → toast error dan tetap di Halaman Grup | `T-UI-GDEL-02`, `T-GRP-14/19` |
 | 3 | Konfirmasi double tap | Dua tap cepat | Satu mutasi, satu `UndoOffer`, tidak ada toast ganda | `T-UI-GDEL-03` |
 | 4 | Grup sudah tidak ada (stale) | Konfirmasi saat grup sudah terhapus | `NotFound` → kembali ke Beranda tanpa crash/toast palsu | `T-UI-GDEL-04`, `T-GRP-17` |
 
@@ -1418,7 +1423,7 @@ Setiap baris adalah satu tes UI `T-UI-<SCR>-<nn>` (L1, Compose-Robolectric denga
 
 | # | Kontrol | Aksi | Backend & hasil | Tes |
 |---|---|---|---|---|
-| 1 | Tombol Kembali | Tap | Kembali; mode `ExistingGroup`: seleksi dibuang; mode `GroupDraft`: draft tidak berubah | `T-UI-PICK-01` |
+| 1 | Tombol Kembali | Tap / Back sistem (saat tidak sibuk) | Kembali; mode `ExistingGroup`: seleksi dibuang; mode `GroupDraft`: draft tidak berubah; back & tombol diabaikan selama `Tambahkan` diproses | `T-UI-PICK-01` |
 | 2 | Baris kandidat (aria `Pilih · <nama>`) | Tap; tap lagi | `selectedIds` toggle; lingkaran centang & latar terpilih berubah; CTA aktif/nonaktif; tidak ada mutasi DB | `T-UI-PICK-02` |
 | 3 | CTA nonaktif (`Pilih akun dulu`) | Tap saat 0 terpilih | Tidak ada aksi; `assertIsNotEnabled`; teks label sesuai | `T-UI-PICK-03` |
 | 4 | CTA `Tambahkan` (mode grup yang ada) | Tap | `AddMembersToGroupUseCase(groupId, selectedIds)` → kembali ke Halaman Grup; anggota baru di posisi akhir; toast "`<Nama>` ditambahkan ke `<Grup>`" + Urungkan | `T-UI-PICK-04`, `T-GRP-09/10` |
@@ -1431,14 +1436,14 @@ Setiap baris adalah satu tes UI `T-UI-<SCR>-<nn>` (L1, Compose-Robolectric denga
 
 | # | Kontrol | Aksi | Backend & hasil | Tes |
 |---|---|---|---|---|
-| 1 | Tombol Kembali | Tap | Draft dibuang; tidak ada grup/membership dibuat; akun baru yang sempat login tetap di Beranda (`isNew=1`); kembali ke asal | `T-UI-CG-01` |
-| 2 | Input `Nama grup` | Ketik valid; kosong; 33 char; nama bentrok akun/grup | Draft nama + validasi `GroupNameValidator`; error inline saat blur/CTA | `T-UI-CG-02`, `T-VAL-13` |
+| 1 | Tombol Kembali | Tap / Back sistem saat tidak sibuk | Draft dibuang; tidak ada grup/membership dibuat; akun baru yang sempat login tetap di Beranda (`isNew=1`); kembali ke asal; tombol diabaikan saat pembuatan grup berjalan | `T-UI-CG-01` |
+| 2 | Input `Nama grup` | Ketik valid; kosong; 33 char; nama bentrok akun/grup | Draft nama + validasi `GroupNameValidator`; error inline + border merah pada field nama saat CTA; nama terpakai divalidasi ulang segar | `T-UI-CG-02`, `T-VAL-13` |
 | 3 | Tombol `Hapus <nama>` pada anggota draft (aria `Hapus X · area`) | Tap | ID dihapus dari draft; akun tetap ada di DB (di Beranda bila tidak jadi anggota grup); label CTA & jumlah berubah; `isNew` tidak berubah | `T-UI-CG-03` |
 | 4 | Tombol garis putus-putus `Tambah Anggota` | Tap | Sheet Tambah Anggota mode `GroupDraft` dengan `sub = Untuk grup <nama>` (atau default) | `T-UI-CG-04` |
 | 5 | CTA nonaktif `Buat Grup` (0 anggota) | Tap | Tidak ada aksi; `assertIsNotEnabled` | `T-UI-CG-05`, `T-GRP-05` |
 | 6 | CTA `Buat Grup · N Akun` | Tap saat valid | `CreateGroupUseCase(name, memberIds)` → grup baru di akhir blok grup; anggota hilang dari Beranda; `isNew=0`; draft bersih; navigasi Beranda; toast "Grup `<Nama>` dibuat" + Urungkan | `T-UI-CG-06`, `T-GRP-01/02` |
-| 7 | CTA dengan nama invalid/bentrok atau anggota sudah ber-grup | Tap | Error inline; draft dipertahankan; ID yang sudah ber-grup dipangkas + pesan; tidak ada grup dibuat | `T-UI-CG-07`, `T-GRP-03/04/06` |
-| 8 | IME action Done di nama grup | Tekan Done | Memicu validasi + aksi CTA yang sama | `T-UI-CG-08` |
+| 7 | CTA dengan nama invalid/bentrok atau anggota sudah ber-grup | Tap | Error inline; draft dipertahankan; ID yang sudah ber-grup dipangkas + pesan; tidak ada grup dibuat; error `MEMBER_IN_GROUP`/`ALREADY_IN_GROUP`/lainnya dipetakan ke pesan masing-masing (bukan pesan nama terpakai) | `T-UI-CG-07`, `T-GRP-03/04/06` |
+| 8 | IME action Done di nama grup | Tekan Done | Memicu validasi + aksi CTA yang sama; menghapus anggota dari draft membersihkan error | `T-UI-CG-08` |
 | 9 | CTA double tap | Dua tap cepat | Satu grup, satu UndoOffer, satu navigasi | `T-UI-CG-09` |
 | 10 | Pratinjau anggota & avatar grup | Tambah akun lama + akun baru | Avatar gabungan (≤3 monogram), nama, chip token, tag `Baru` untuk akun baru; setelah grup dibuat tag hilang (`isNew=0`) | `T-UI-CG-10` |
 
@@ -1446,7 +1451,7 @@ Setiap baris adalah satu tes UI `T-UI-<SCR>-<nn>` (L1, Compose-Robolectric denga
 
 | # | Kontrol | Aksi | Backend & hasil | Tes |
 |---|---|---|---|---|
-| 1 | `Batal` (pil kanan atas) | Tap | Keluar dari Tandai ke layar asal (Beranda atau Pengaturan); seleksi dibersihkan; tanpa mutasi | `T-UI-MARK-01` |
+| 1 | `Batal` (pil kanan atas) | Tap saat ada seleksi; tap lagi saat seleksi kosong | Tap pertama membersihkan seleksi; tap berikutnya keluar dari Tandai ke layar asal (Beranda atau Pengaturan); Back sistem mengikuti aturan yang sama; tanpa mutasi; semua aksi diabaikan saat aksi massal berjalan | `T-UI-MARK-01` |
 | 2 | Baris akun (select circle, aria `Baris · <nama>`) | Tap toggle | `selectedIds` berubah; pil `N dipilih`; latar/centang berubah; tombol aksi mengikuti `SelectionPolicy` (Sematkan/Lepas Pin) | `T-UI-MARK-02`, `T-SEL-02…05` |
 | 3 | Tombol `Hapus`, `Sematkan`/`Lepas Pin`, `Masukkan ke Grup` | Render saat 0 terpilih | Semua nonaktif (abu-abu) & tidak dapat diklik | `T-UI-MARK-03`, `T-SEL-01` |
 | 4 | Aksi `Hapus` (merah) | Tap saat 1 atau 2 terpilih | Dialog konfirmasi muncul dengan judul/body sesuai jumlah; belum ada baris terhapus | `T-UI-MARK-04`, `T-UI-DEL-04` |
@@ -1482,8 +1487,8 @@ Setiap baris adalah satu tes UI `T-UI-<SCR>-<nn>` (L1, Compose-Robolectric denga
 | 1 | Tentang Muse Multi *(belum di prototipe)* | Buka dari Pengaturan; Back | Menampilkan nama aplikasi, versi `x.y.z (code)`, nama paket; Back menutup tanpa efek | `T-UI-MISC-01`, `T-INFO-01` |
 | 2 | Panduan Login | Buka dari sheet Tambah Akun; Back | Halaman statis (teks panduan login aman, terlokalisasi); Back kembali | `T-UI-MISC-02` |
 | 3 | Layar "WebView tidak didukung" *(belum di prototipe)* | Buka sesi/login saat `engine.support()=UNSUPPORTED` | Layar penjelasan + tombol `Perbarui Android System WebView` (intent `market://details?id=com.google.android.webview`, fallback https Play) + `Kembali`; tidak ada akun/sesi yang diubah | `T-UI-MISC-03`, `T-INS-01` |
-| 4 | Alur setup PIN (P1) *(belum di prototipe)* | Aktifkan Kunci Aplikasi pertama kali | Layar/dialog PIN 6 digit + konfirmasi; tidak cocok → error & ulang; sukses → `AppLockManager.setEnabled(true, pin)`; Batal → tetap nonaktif | `T-UI-MISC-04`, `T-LOCK-02/03` |
-| 5 | Layar kunci (P1) *(belum di prototipe)* | Cold start / kembali dari background melewati timeout | Overlay kunci menutupi konten; PIN salah → pesan + penghitung; 5× salah → lockout; biometrik → buka; Back tidak menembus; sukses → konten sebelumnya | `T-UI-MISC-05`, `T-LOCK-04…12` |
+| 4 | Alur setup PIN (P1) *(belum di prototipe)* | Aktifkan Kunci Aplikasi pertama kali | Layar/dialog PIN 6 digit + konfirmasi (dapat digulir, `systemBarsPadding`, keypad Backspace berlabel aksesibilitas); digit/backspace membersihkan pesan error; tidak cocok → error & ulang; sukses → `AppLockManager.setEnabled(true, pin)`; Batal → tetap nonaktif | `T-UI-MISC-04`, `T-LOCK-02/03` |
+| 5 | Layar kunci (P1) *(belum di prototipe)* | Cold start / kembali dari background melewati timeout | Overlay kunci menutupi konten (dapat digulir, `systemBarsPadding`); PIN salah → pesan + penghitung; 5× salah → lockout dengan hitung mundur dari sisa waktu lockout (digit/backspace tidak menghapus hitung mundur); biometrik → buka; Back tidak menembus; sukses → konten sebelumnya | `T-UI-MISC-05`, `T-LOCK-04…12` |
 | 6 | Sheet `Kunci Otomatis` (P1) *(belum di prototipe)* | Pilih opsi / Batal | Opsi `{Segera, 1 menit, 5 menit, 15 menit}` → `SetAutoLockTimeoutUseCase`; subjudul baris berubah; Batal tanpa perubahan | `T-UI-MISC-06`, `T-LOCK-08` |
 | 7 | Toast global & error tak terduga | Tindakan menghasilkan `Unexpected` / pindah layar saat toast aktif | Snackbar error generik + log aman (tanpa data sensitif), tanpa crash; host toast Activity mempertahankan Undo saat pindah layar, mengganti saat offer baru, hilang saat kedaluwarsa | `T-UI-MISC-07`, `T-UND-07/08` |
 

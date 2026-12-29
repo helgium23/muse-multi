@@ -154,6 +154,12 @@ cocok dengan arsip lokal (`dist/v1.0.2/`, `dist/v1.0.3/`; v1.0.3: APK SHA-256
 daring v1.0.1 → v1.0.2/v1.0.3 belum diulang di emulator karena emulator dipertahankan memakai build
 debug berisi sesi Muse nyata untuk verifikasi DOM.
 
+Setelah v1.0.3, audit UI/tombol/fungsi (29 Des 2026) menghasilkan perbaikan di branch `main` (state
+updater & lembar wajib, validasi per-field, retry login, undo `isNew`, guard sibuk, aksesibilitas/inset;
+lihat `docs/TESTING.md`). Perbaikan ini **belum** dirilis sebagai versi baru pada saat dokumen ini
+diperbarui; rilis berikutnya memakai `scripts/release.ps1` dengan `versionCode` lebih tinggi (mis.
+v1.0.4 / versionCode 5).
+
 ### 5.1 Rilis cepat dengan `scripts/release.ps1`
 
 Satu perintah untuk seluruh pipeline rilis (butuh: working tree bersih, `gh` CLI sudah login dengan

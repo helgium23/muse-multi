@@ -108,13 +108,17 @@ class AppViewModel(val container: AppContainer) : ViewModel() {
 
     fun cancelDownload() {
         viewModelScope.launch {
-            container.updateManager.cancelDownload()
-            showToast(strings.updateDismissed)
+            if (container.updateManager.cancelDownload()) showToast(strings.updateCancelled)
         }
     }
 
     fun installUpdate() {
-        viewModelScope.launch { container.updateManager.install() }
+        viewModelScope.launch {
+            when (container.updateManager.state.value) {
+                is UpdateState.AwaitingInstallPermission -> container.updateManager.openInstallPermissionSettings()
+                else -> container.updateManager.install()
+            }
+        }
     }
 
     fun retryUpdate() {
