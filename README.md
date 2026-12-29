@@ -7,7 +7,7 @@ dengan manifest bertanda tangan Ed25519.
 
 - **Application ID:** `id.musemulti.app`
 - **Repo GitHub (publik):** <https://github.com/helgium23/muse-multi> · **Rilis terbaru:** <https://github.com/helgium23/muse-multi/releases/latest>
-- **Rilis:** `1.0.0` (`versionCode 1`) → `1.0.1` (`2`) → `1.0.2` (`3`) → `1.0.3` (`4`, saldo token realtime) → `1.0.4` (`5`, perbaikan audit UI/tombol/fungsi)
+- **Rilis:** `1.0.0` (`versionCode 1`) → `1.0.1` (`2`) → `1.0.2` (`3`) → `1.0.3` (`4`, saldo token realtime) → `1.0.4` (`5`, perbaikan audit UI/tombol/fungsi) → `1.0.5` (`6`, notifikasi realtime read-only, sesi Muse layar penuh, menu akun long-press)
 - **Android:** minSdk 26, compileSdk/targetSdk 35
 - **Bahasa UI:** Indonesia dan Inggris (berganti langsung di Pengaturan)
 - **Spesifikasi lengkap:** [`PLAN-BACKEND.md`](PLAN-BACKEND.md) (§0–§10) dan [`PLAN.md`](PLAN.md)
@@ -22,22 +22,34 @@ dengan manifest bertanda tangan Ed25519.
   sesi berikutnya memakai cookie profil tersebut.
 - **Beranda** — daftar akun dan grup, chip token, lingkaran status, badge belum dibaca, pratinjau
   (izin tertunda → pesan belum dibaca → aktivitas terakhir), pencarian, mode Tandai (pilih banyak akun
-  untuk pin/pindah/hapus).
+  untuk pin/pindah/hapus), dan menu **long-press** pada baris/lingkaran akun (Sematkan/Lepas Sematan,
+  Ubah Nama, Hapus Akun dengan konfirmasi; undo 5 dtk).
 - **Grup** — buat grup, tambah/keluarkan anggota, hapus grup; anggota tetap punya urutan dan pin sendiri.
 - **Undo global 5 detik** — satu slot undo untuk aksi hapus akun, pin/unpin, pindah akun, buat grup,
   tambah anggota, dan hapus grup; aksi dipanggil lewat `ActionGate` agar konsisten.
-- **Izin tertunda & obrolan** — kartu izin Muse dapat dijawab Izinkan/Tolak dari aplikasi (skrip halaman
-  yang dibatasi selector + validasi id), panel obrolan memuat `muse.ai` dengan mode `INJECT`.
-- **Saldo token realtime** — chip token (mis. `⚡ 3.992.955.550 token`) tampil di header Chat, Beranda,
-  dan ringkasan Grup. Saldo dibaca dari server action langganan Muse (`fetchSubscriptionAction`) lewat
-  `fetch` same-origin di WebView sesi yang sedang terlihat (cookie tidak pernah disalin keluar), dikonversi
-  `25 × unit top-up`, diperbarui tiap ~5–6 dtk selama panel sesi terbuka dan dipaksa segar setelah kirim
-  pesan/balasan izin; nilai terakhir tetap tersimpan saat panel ditutup atau permintaan gagal. Bila Muse
-  deploy ulang dan action id berubah, id baru dicari dari chunk JS yang sudah dimuat.
-- **Pengaturan** — tampilkan lingkaran, tema gelap, bahasa Indonesia/English, cek pembaruan otomatis
-  (switch, maks. 1×/24 jam), bersihkan cache (tanpa menyentuh cookie/sesi dan APK di `cacheDir/updates/`),
-  kelola akun & grup, Kunci Aplikasi (PIN 6 digit + biometrik opsional, Ubah PIN, timeout
-  {0, 60, 300, 900} detik).
+- **Sesi Muse layar penuh** — tap akun `ACTIVE` di Beranda/Cari/anggota Grup membuka WebView `muse.ai`
+  edge-to-edge penuh layar dengan satu tombol kembali melayang; Back sistem menutup popup/menelusuri
+  riwayat WebView lebih dulu lalu kembali ke asal. Akun non-`ACTIVE` diarahkan ke login resmi (relogin).
+  Izin, chat, dan semua interaksi Muse dilakukan langsung di halaman Muse (tidak ada kartu izin, feed,
+  composer, atau chip token native di layar sesi).
+- **Notifikasi pesan realtime (opsional, read-only)** — di Pengaturan, izin `POST_NOTIFICATIONS` Android
+  13+ diminta saat sakelar Notifikasi dinyalakan. FGS monitor memantau semua akun `ACTIVE` lewat gateway
+  Muse read-only (cookie profil hanya ke memori), satu notifikasi per akun dengan judul nama tampilan
+  dan isi generik; riwayat lama di-baseline senyap; tap notifikasi membuka sesi akun. Tidak pernah
+  memanggil `mark_seen`, mengirim pesan, atau mengubah akun. Tersedia baris Setelan Notifikasi dan
+  Optimasi Baterai; service dimulai ulang setelah reboot/update aplikasi.
+- **Ubah nama terkunci** — nama akun yang diubah manual (`nameLocked`, Room v2) tidak ditimpa otomatis
+  oleh login cepat.
+- **Saldo token realtime** — chip token (mis. `⚡ 3.992.955.550 token`) tampil di Beranda dan ringkasan
+  Grup. Saldo dibaca dari server action langganan Muse (`fetchSubscriptionAction`) lewat `fetch`
+  same-origin di WebView sesi yang sedang terlihat (cookie tidak pernah disalin keluar), dikonversi
+  `25 × unit top-up`, diperbarui tiap ~5–6 dtk selama layar sesi layar penuh terbuka; nilai terakhir
+  tetap tersimpan saat layar ditinggalkan atau permintaan gagal. Bila Muse deploy ulang dan action id
+  berubah, id baru dicari dari chunk JS yang sudah dimuat.
+- **Pengaturan** — notifikasi pesan (sakelar, izin, setelan notifikasi, optimasi baterai), tampilkan
+  lingkaran, tema gelap, bahasa Indonesia/English, cek pembaruan otomatis (switch, maks. 1×/24 jam),
+  bersihkan cache (tanpa menyentuh cookie/sesi dan APK di `cacheDir/updates/`), kelola akun & grup, Kunci
+  Aplikasi (PIN 6 digit + biometrik opsional, Ubah PIN, timeout {0, 60, 300, 900} detik).
 - **Pembaruan online** — manifest `update.json` bertanda tangan Ed25519; unduh APK, verifikasi SHA-256
   dan ukuran, lalu pasang lewat FileProvider (`ACTION_VIEW`). Mendukung update wajib, changelog, dan
   batas `minSupportedVersionCode`.
@@ -190,8 +202,8 @@ di build debug.
 |---|---|
 | B0 Spyke & persiapan emulator | Selesai untuk emulator (`muse_api35`, WebView 124.0.6367.219, `MULTI_PROFILE` didukung); DOM `muse.ai` nyata terverifikasi 29 Des 2026 untuk shell "hatch" → selector v2 (lihat `docs/SPIKE-REPORT.md` §4) |
 | B1–B5 | Selesai: scaffold, backend, engine sesi, updater, UI lengkap; build & smoke test emulator lulus |
-| B6 Tes L0/L1 + tool publish | Selesai: 394 tes lulus (383 `:app` + 11 `:tools:publish`); L2 instrumented, tes Compose UI, `T-PERF-01` belum |
-| B7 Rilis | Sebagian: repo GitHub publik <https://github.com/helgium23/muse-multi>, keystore rilis + kunci update (folder `kunci/`), signingConfig, URL & kunci publik update, skrip rilis, GitHub Releases (v1.0.0 baseline, v1.0.1, v1.0.2, v1.0.3 dengan saldo token realtime, v1.0.4 perbaikan audit UI/tombol/fungsi), update online v1.0.0 → v1.0.1 terbukti di emulator (cek otomatis, unduh, verifikasi, izin, pasang), dan DOM akun Muse nyata terverifikasi (deteksi login, ekstraksi pratinjau, saldo token realtime, kontrak skrip izin/komposer). Belum: kartu izin nyata & pengiriman chat nyata sampai tuntas, login Meta popup/SSO, staging OEM, L2 instrumented, pemasangan OTA v1.0.4 di emulator |
+| B6 Tes L0/L1 + tool publish | Selesai: 428 tes lulus (417 `:app` + 11 `:tools:publish`), termasuk gateway Noise, parser/watcher notifikasi, `nameLocked`; L2 `NotifierSmokeTest` 2/2 + `GatewayProbeLiveTest` 1/1 lulus di emulator dengan akun Muse nyata; sisa `T-INS-*`, tes Compose UI, `T-PERF-01` belum |
+| B7 Rilis | Sebagian: repo GitHub publik <https://github.com/helgium23/muse-multi>, keystore rilis + kunci update (folder `kunci/`), signingConfig, URL & kunci publik update, skrip rilis, GitHub Releases (v1.0.0 baseline, v1.0.1, v1.0.2, v1.0.3 saldo token realtime, v1.0.4 perbaikan audit UI/tombol/fungsi, v1.0.5 notifikasi realtime read-only + sesi Muse layar penuh + menu akun long-press), update online v1.0.0 → v1.0.1 terbukti di emulator (cek otomatis, unduh, verifikasi, izin, pasang), dan DOM akun Muse nyata terverifikasi (deteksi login, ekstraksi pratinjau, saldo token realtime, kontrak skrip izin/komposer). Belum: notifikasi pesan masuk nyata end-to-end, pengiriman chat nyata, login Meta popup/SSO, staging OEM, sisa L2 `T-INS-*`/`T-CACHE-I-*`, tes Compose UI, pemasangan OTA v1.0.5 di emulator |
 
 Riwayat git ada di branch `main` (repo publik di atas); folder `kunci/` dan `dist/` tidak di-commit.
 

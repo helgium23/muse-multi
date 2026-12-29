@@ -386,3 +386,16 @@ dan rollback-nya meng-unstage `app/build.gradle.kts` (commit `bef75f5`). Aset `l
 dan digest APK di GitHub Release sudah dicek cocok dengan arsip lokal `dist/v1.0.4/` (SHA-256 sama).
 Update online dari perangkat belum diuji ulang untuk v1.0.2/v1.0.3/v1.0.4 (emulator dipertahankan
 memakai build debug berisi sesi nyata).
+
+Rilis **v1.0.5** (versionCode 6, notifikasi pesan realtime read-only, sesi Muse layar penuh, menu akun
+long-press, 30 Des 2026) terbit lewat `scripts/release.ps1` (commit rilis `3a4af38`, tag `v1.0.5`,
+GitHub Release <https://github.com/helgium23/muse-multi/releases/tag/v1.0.5>, Latest, bukan draft/
+prerelease): APK SHA-256 `175D35C985EE2DAD87F5AC61B1B3A11CEF7056E894C900005B28D9D4B88FAD49`
+(4.941.531 byte), `update.json` SHA-256 `AEECCD3CEACE300D57F90F3F73FF10A49672D9222F127437638A129042989C1E`
+(1.065 byte, `versionCode=6`, `versionName=1.0.5`, `minSupportedVersionCode=1`, `mandatory=false`,
+`apkUrl` ke tag `v1.0.5`, 5 changelog). Pipeline menjalankan ulang 428 tes JVM (0 gagal), build release
+R8 bertanda tangan keystore rilis (`apksigner` v2 valid, sertifikat SHA-256 `99b83dbf...a692f`),
+`publish sign` + `publish verify` OK. Aset `latest/download/update.json` dan `download/v1.0.5/app-release.apk`
+diunduh ulang dari GitHub: ukuran & SHA-256 sama dengan arsip lokal `dist/v1.0.5/`, verifikasi manifest
+terhadap APK hasil unduhan OK, dan API releases/latest menunjuk `v1.0.5`. Update online dari perangkat
+belum diuji ulang untuk v1.0.5 (emulator dipertahankan memakai build debug berisi sesi nyata).
