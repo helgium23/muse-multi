@@ -82,11 +82,18 @@ class ScriptsAndPollerTest {
         assertThat(allow).contains("ack: 'notFound'")
         assertThat(allow).contains("ack: 'ok'")
         assertThat(allow).contains("ack: 'error'")
+        // Live muse.ai approval card contract (2026-12).
+        assertThat(allow).contains("[data-testid=\"hatch-inline-approval-card\"]")
+        assertThat(allow).contains("data-hatch-approval-primary-action")
+        assertThat(allow).contains("var preferPrimary = true;")
 
         val deny = PermissionScripts.build("p:2", PermissionDecision.DENY)!!
         assertThat(deny).contains("var id = \"p:2\";")
         assertThat(deny).contains("var decision = \"deny\";")
         assertThat(deny).doesNotContain("allow")
+        assertThat(deny).contains("[data-testid=\"hatch-inline-approval-card\"]")
+        assertThat(deny).contains("var preferPrimary = false;")
+        assertThat(deny).contains("^deny")
 
         // The id is never interpolated raw into a quoted context: JSON escaping applies.
         val trickyGood = PermissionScripts.build("a.b-c_d:e", PermissionDecision.ALLOW)!!
@@ -134,6 +141,14 @@ class ScriptsAndPollerTest {
         assertThat(script).contains("HTMLTextAreaElement.prototype")
         assertThat(script).contains("new Event('input', { bubbles: true })")
         assertThat(script).contains("[data-testid=\"chat-send\"]")
+        // Live muse.ai composer contract (2026-12): hatch composer root, aria-label Message, Send button.
+        assertThat(script).contains("[data-hatch-composer-root=\"true\"] textarea")
+        assertThat(script).contains("textarea[aria-label=\"Message\"]")
+        assertThat(script).contains("textarea[placeholder=\"Message\"]")
+        assertThat(script).contains("[data-hatch-composer-action=\"send\"] button")
+        assertThat(script).contains("button[aria-label=\"Send\"]")
+        assertThat(script).contains("chat_send_message")
+        assertThat(script).contains("submit.click()")
         assertThat(script).contains("new KeyboardEvent('keydown'")
         assertThat(script).contains("JSON.stringify({ ack: 'ok' })")
         assertThat(script).contains("JSON.stringify({ ack: 'notFound' })")
@@ -158,6 +173,7 @@ class ScriptsAndPollerTest {
     @Test
     fun `MuseScripts are versioned and reference the shared selectors`() {
         assertThat(MuseScripts.VERSION).isEqualTo(MuseSelectors.VERSION)
+        assertThat(MuseSelectors.VERSION).isEqualTo(2)
         val probe = MuseScripts.probeScript()
         assertThat(probe).contains("selectorVersion: ${MuseSelectors.VERSION}")
         assertThat(probe).contains("hasLoginForm")
@@ -167,6 +183,23 @@ class ScriptsAndPollerTest {
         for (sel in MuseSelectors.LOGIN_FORM + MuseSelectors.LOGGED_IN_MARKER) {
             assertThat(probe).contains(JsonPrimitive(sel).toString())
         }
+        // Live muse.ai DOM markers verified on 2026-12-29 (logged-in "hatch" shell + landing auth pane).
+        for (sel in listOf(
+            "[data-testid=\"hatch-dock-rail\"]",
+            "[data-testid=\"hatch-chat-switcher-trigger\"]",
+            "[data-testid=\"hatch-dock-more\"]",
+            "[data-hatch-composer-root=\"true\"]",
+            "nav[aria-label=\"Main navigation\"]",
+        )) {
+            assertThat(MuseSelectors.LOGGED_IN_MARKER).contains(sel)
+        }
+        for (sel in listOf(
+            "[data-testid=\"native-auth-access-pane\"]",
+            "input[placeholder*=\"Mobile number or email\" i]",
+            "input[autocomplete=\"username webauthn\"]",
+        )) {
+            assertThat(MuseSelectors.LOGIN_FORM).contains(sel)
+        }
 
         val extract = MuseScripts.extractScript
         assertThat(extract).contains("JSON.stringify({ schema: 1, loggedIn: loggedIn, tokens: tokens, unread: unread, permission: permission, preview: preview })")
@@ -175,6 +208,19 @@ class ScriptsAndPollerTest {
         assertThat(extract).contains("data-requested-at")
         assertThat(extract).contains("schema: 1, loggedIn: false")
         assertThat(extract).contains("document.querySelectorAll")
+        // Live muse.ai extraction hooks (2026-12): approval cards + chat log preview.
+        assertThat(extract).contains("[data-testid=\"hatch-inline-approval-card\"]")
+        assertThat(extract).contains("[aria-label=\"Chat messages\"]")
+        assertThat(extract).contains(".sr-only")
+        assertThat(extract).contains("Assistant|User")
+        // Approval extraction: aria-label request name, button-label cleanup, review-in-details skip.
+        assertThat(extract).contains("Approval requests? (?:for|including)")
+        assertThat(extract).contains("btnLabels")
+        assertThat(extract).contains("lc.querySelectorAll('button')")
+        assertThat(extract).contains("review in details")
+        // The shared versioned selector lists drive loggedIn detection inside extract too.
+        assertThat(extract).contains(JsonPrimitive("[data-testid=\"hatch-dock-rail\"]").toString())
+        assertThat(extract).contains(JsonPrimitive("[data-testid=\"native-auth-access-pane\"]").toString())
 
         val identity = MuseScripts.identityScript
         assertThat(identity).contains("[data-testid=\"account-name\"]")

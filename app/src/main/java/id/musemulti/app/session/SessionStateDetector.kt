@@ -4,16 +4,36 @@ import id.musemulti.app.domain.SessionState
 import java.net.URI
 import java.util.Locale
 
-/** Versioned selectors — bump when DOM heuristics change. */
+/**
+ * Versioned selectors — bump when DOM heuristics change.
+ *
+ * v2 (2026-12-29): verified against a live, logged-in muse.ai account.
+ * - Logged-out landing/auth page: "Log in or create an account" pane with a
+ *   "Mobile number or email" field (`[data-testid="native-auth-access-pane"]`), title
+ *   "Muse — Your Personal AI Agent from Meta".
+ * - Logged-in app shell ("hatch"): `nav[aria-label="Main navigation"]` (Chat/Feed/Ideas/Goals/
+ *   Library), `[data-testid="hatch-dock-rail"]`, `[data-testid="hatch-chat-switcher-trigger"]`,
+ *   `[data-testid="hatch-dock-more"]`, the composer (`[data-hatch-composer-root="true"]`,
+ *   `textarea[aria-label="Message"]`) and title "Chat — Muse".
+ * Legacy v1 selectors stay in the lists so older/alternate markup and fixtures keep working.
+ */
 object MuseSelectors {
-    const val VERSION = 1
+    const val VERSION = 2
 
     val LOGIN_FORM = listOf(
+        "[data-testid=\"native-auth-access-pane\"]",
+        "input[placeholder*=\"Mobile number or email\" i]",
+        "input[autocomplete=\"username webauthn\"]",
         "[data-testid=\"login-form\"]",
         "form[action*=\"login\" i]",
         "input[type=\"password\"]",
     )
     val LOGGED_IN_MARKER = listOf(
+        "[data-testid=\"hatch-dock-rail\"]",
+        "[data-testid=\"hatch-chat-switcher-trigger\"]",
+        "[data-testid=\"hatch-dock-more\"]",
+        "[data-hatch-composer-root=\"true\"]",
+        "nav[aria-label=\"Main navigation\"]",
         "[data-testid=\"account-menu\"]",
         "[data-testid=\"user-avatar\"]",
         "[data-muse-logged-in=\"true\"]",

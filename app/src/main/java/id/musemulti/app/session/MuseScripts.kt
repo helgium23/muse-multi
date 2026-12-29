@@ -51,25 +51,74 @@ object PermissionScripts {
 
     fun isValidId(id: String): Boolean = ID_RE.matches(id)
 
-    /** Builds the click script. The permission id is embedded via JSON-encoding and matched with CSS.escape. */
+    /**
+     * Builds the click script. The permission id is embedded via JSON-encoding and matched with
+     * CSS.escape. Two DOM contracts are supported:
+     * 1. Versioned fixture markup: `[data-permission-id]` card with `[data-muse-action]` /
+     *    `[data-action]` buttons.
+     * 2. Live muse.ai approval card (2026-12): `[data-testid="hatch-inline-approval-card"]` with
+     *    primary action buttons marked `data-hatch-approval-primary-action="true"`; the allow
+     *    button is labelled "Allow" / "Allow once" / "Allow always" / "Allow for this task" and
+     *    the deny button is labelled "Deny" / "Deny always". Only decision labels are clicked, so
+     *    "Review details" / "More allow options" controls are never pressed by accident.
+     */
     fun build(permissionId: String, decision: PermissionDecision): String? {
         if (!isValidId(permissionId)) return null
         val idJs = JsonPrimitive(permissionId).toString()
         val action = if (decision == PermissionDecision.ALLOW) "allow" else "deny"
         val actionJs = JsonPrimitive(action).toString()
+        // Patterns are JSON-encoded per decision so the deny script never contains allow labels.
+        val patternsJs = if (decision == PermissionDecision.ALLOW) {
+            "[\"^(allow|always allow)\\\\b\"]"
+        } else {
+            "[\"^deny\\\\b\"]"
+        }
+        val preferPrimaryJs = if (decision == PermissionDecision.ALLOW) "true" else "false"
         return """
 (function(){
   try {
     var id = $idJs;
     var decision = $actionJs;
+    var patterns = $patternsJs;
+    var preferPrimary = $preferPrimaryJs;
+    var ack = function(btn) {
+      if (!btn) { return JSON.stringify({ ack: 'notFound' }); }
+      if (btn.disabled || btn.getAttribute('aria-disabled') === 'true') { return JSON.stringify({ ack: 'error' }); }
+      btn.click();
+      return JSON.stringify({ ack: 'ok' });
+    };
     var esc = (window.CSS && CSS.escape) ? CSS.escape(id) : id.replace(/[^A-Za-z0-9._:-]/g, '');
     var card = document.querySelector('[data-permission-id="' + esc + '"]');
-    if (!card) { return JSON.stringify({ ack: 'notFound' }); }
-    var btn = card.querySelector('[data-muse-action="' + decision + '"]') || card.querySelector('[data-action="' + decision + '"]');
-    if (!btn) { return JSON.stringify({ ack: 'notFound' }); }
-    if (btn.disabled) { return JSON.stringify({ ack: 'error' }); }
-    btn.click();
-    return JSON.stringify({ ack: 'ok' });
+    if (card) {
+      var legacy = card.querySelector('[data-muse-action="' + decision + '"]') || card.querySelector('[data-action="' + decision + '"]');
+      return ack(legacy);
+    }
+    var live = document.querySelectorAll('[data-testid="hatch-inline-approval-card"]');
+    if (!live || !live.length) { return JSON.stringify({ ack: 'notFound' }); }
+    var target = null;
+    for (var c = 0; c < live.length; c++) {
+      var rect = live[c].getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) { target = live[c]; break; }
+    }
+    if (!target) { target = live[0]; }
+    var labelOf = function(el) { return String(el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim(); };
+    var buttons = target.querySelectorAll('button, [role="button"]');
+    var primary = null;
+    var fallback = null;
+    for (var i = 0; i < buttons.length; i++) {
+      var b = buttons[i];
+      var txt = labelOf(b);
+      if (!txt) { txt = String(b.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim(); }
+      if (!txt || /options?$/i.test(txt)) { continue; }
+      var hit = false;
+      for (var p = 0; p < patterns.length; p++) {
+        if (new RegExp(patterns[p], 'i').test(txt)) { hit = true; break; }
+      }
+      if (!hit) { continue; }
+      if (b.getAttribute('data-hatch-approval-primary-action') === 'true') { primary = b; break; }
+      if (!fallback) { fallback = b; }
+    }
+    return ack(preferPrimary ? (primary || fallback) : (fallback || primary));
   } catch (e) {
     return JSON.stringify({ ack: 'error' });
   }
@@ -96,22 +145,29 @@ object PermissionScripts {
 object ChatScripts {
     const val MAX_LENGTH = 2000
 
-    /** Builds the composer script: text is JSON-encoded so quotes/newlines/tags cannot break out. */
+    /**
+     * Builds the composer script: text is JSON-encoded so quotes/newlines/tags cannot break out.
+     * Live muse.ai (2026-12) renders the composer inside `[data-hatch-composer-root="true"]` as a
+     * React-controlled `textarea[aria-label="Message"]`; once text is set through the native value
+     * setter + `input` event, React synchronously swaps the dictation button for
+     * `[data-hatch-composer-action="send"] button[aria-label="Send"]`.
+     */
     fun build(text: String): String {
         val textJs = JsonPrimitive(text).toString()
         return """
 (function(){
   try {
     var text = $textJs;
-    var input = document.querySelector('[data-testid="chat-composer"]') || document.querySelector('textarea[data-chat-input]') || document.querySelector('textarea');
+    var input = document.querySelector('[data-hatch-composer-root="true"] textarea') || document.querySelector('textarea[aria-label="Message"]') || document.querySelector('textarea[placeholder="Message"]') || document.querySelector('[data-testid="chat-composer"]') || document.querySelector('textarea[data-chat-input]') || document.querySelector('textarea');
     if (!input) { return JSON.stringify({ ack: 'notFound' }); }
+    try { input.focus(); } catch (e) {}
     var proto = (input.tagName === 'TEXTAREA' || input.tagName === 'INPUT') ? window.HTMLTextAreaElement.prototype : window.HTMLElement.prototype;
     var desc = Object.getOwnPropertyDescriptor(proto, 'value');
     if (desc && desc.set) { desc.set.call(input, text); } else if (input.isContentEditable) { input.textContent = text; } else { input.value = text; }
     input.dispatchEvent(new Event('input', { bubbles: true }));
     input.dispatchEvent(new Event('change', { bubbles: true }));
-    var submit = document.querySelector('[data-testid="chat-send"]') || document.querySelector('button[data-chat-send]');
-    if (submit) { submit.click(); }
+    var submit = document.querySelector('[data-hatch-composer-root="true"] [data-hatch-composer-action="send"] button') || document.querySelector('[data-hatch-composer-root="true"] button[aria-label="Send"]') || document.querySelector('[data-hatch-composer-root="true"] [data-pel-click="chat_send_message"]') || document.querySelector('[data-testid="chat-send"]') || document.querySelector('button[data-chat-send]');
+    if (submit && !submit.disabled && submit.getAttribute('aria-disabled') !== 'true') { submit.click(); }
     else {
       var ev = new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true });
       input.dispatchEvent(ev);
@@ -168,20 +224,30 @@ object MuseScripts {
 })()
     """.trimIndent()
 
+    /**
+     * Activity extraction. Live muse.ai (2026-12) has no visible token balance or unread badge on
+     * the chat page, so those stay null/0 unless a dedicated element exists. What IS available:
+     * - login marker: the "hatch" app shell (same selectors as [MuseSelectors.LOGGED_IN_MARKER]);
+     * - pending approval: `[data-testid="hatch-inline-approval-card"]` (role=group, aria-label
+     *   "Approval request for ..."), whose visible lines are the request title/summary plus
+     *   "See details"/"Allow"/"Deny" buttons (filtered out here);
+     * - preview: last message in the chat log `[aria-label="Chat messages"]`; screen readers get a
+     *   `.sr-only` "Assistant message: ..."/"User message: ..." line per message.
+     * The legacy fixture selectors remain first so existing contracts keep working.
+     */
     val extractScript: String = """
 (function(){
   try {
     var pick = function(sels){ for (var i=0;i<sels.length;i++){ try { var els=document.querySelectorAll(sels[i]); if (els && els.length) return els[0]; } catch(e){} } return null; };
     var txt = function(el){ if(!el) return ''; return (el.innerText || el.textContent || '').replace(/\s+/g,' ').trim(); };
-    var loginForm = pick(['input[type="password"]', '[data-testid="login-form"]', 'form[action*="login" i]']);
-    var marker = pick(['[data-testid="account-menu"]', '[data-testid="user-avatar"]', '[data-muse-logged-in="true"]', 'nav [aria-label*="account" i]', 'a[href*="/account"]']);
+    var loginForm = pick(${jsArray(MuseSelectors.LOGIN_FORM)});
+    var marker = pick(${jsArray(MuseSelectors.LOGGED_IN_MARKER)});
     var path = (location.pathname || '').toLowerCase();
     var onLoginPath = (path === '/login' || path.indexOf('/login/') === 0 || path === '/signin' || path === '/signup' || path === '/auth' || path.indexOf('/auth/') === 0);
-    var loggedIn = (!!marker && !loginForm && !onLoginPath) || (!loginForm && !onLoginPath && (document.cookie || '').length > 0 && !!(marker || document.querySelector('main')));
+    var loggedIn = !!marker && !loginForm && !onLoginPath;
     var tokens = null;
-    var tokenEl = pick(['[data-testid="token-balance"]', '[data-tokens]', '.token-balance']);
+    var tokenEl = pick(['[data-testid="token-balance"]', '[data-tokens]', '[data-hatch-token-balance]', '.token-balance']);
     var tokenStr = tokenEl ? (tokenEl.getAttribute('data-tokens') || txt(tokenEl)) : '';
-    if (!tokenStr) { var m = ((document.body && document.body.innerText) || '').match(/([0-9][0-9.,]{0,12})\s*tokens?\b/i); if (m) tokenStr = m[1]; }
     if (tokenStr) { var tn = parseInt(String(tokenStr).replace(/[^0-9]/g,''), 10); if (!isNaN(tn)) tokens = tn; }
     var unread = 0;
     var unreadEl = pick(['[data-testid="unread-count"]', '[data-unread-count]', '[aria-label*="unread" i]']);
@@ -201,12 +267,62 @@ object MuseScripts {
         permission = { id: permId, action: action, summary: summary, recipient: recipient, subject: subject, bodyPreview: bodyText, requestedAt: isNaN(reqAt) ? 0 : reqAt };
       }
     }
+    if (!permission && loggedIn) {
+      var live = document.querySelectorAll('[data-testid="hatch-inline-approval-card"]');
+      if (live && live.length) {
+        var lc = null;
+        for (var li = 0; li < live.length; li++) { var lr = live[li].getBoundingClientRect(); if (lr.width > 0 && lr.height > 0) { lc = live[li]; break; } }
+        if (!lc) { lc = live[0]; }
+        var aria = String(lc.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim();
+        var reqName = '';
+        var rm = aria.match(/^Approval requests? (?:for|including) (.+)$/i);
+        if (rm) { reqName = rm[1].trim().slice(0, 120); }
+        // Button labels can bleed into a neighbouring text line in innerText when rendered inline
+        // (e.g. "...accountReview detailsAllowDeny"), so strip every button label before parsing.
+        var btnLabels = [];
+        var bNodes = lc.querySelectorAll('button');
+        for (var bi = 0; bi < bNodes.length; bi++) {
+          var bl = txt(bNodes[bi]);
+          if (bl && bl.length <= 60 && btnLabels.indexOf(bl) === -1) { btnLabels.push(bl); }
+        }
+        btnLabels.sort(function(a, b) { return b.length - a.length; });
+        var rawText = String(lc.innerText || lc.textContent || '').replace(/\r/g, '');
+        var rawLines = rawText.split('\n');
+        var skip = /^(see details|hide details|review details|show details|review in details|allow|allow once|allow always|allow for this (chat|task)|allow all|allow all once|allow all always|allow all web access for this task|allow web access for this task|always allow|deny|deny all|deny always|more allow options|allow options|options|cancel|continue|the agent needs approval to continue\.?|.{1,60} needs approval to continue\.?|\d+\s+of\s+\d+)$/i;
+        var lines = [];
+        for (var k = 0; k < rawLines.length; k++) {
+          var line = rawLines[k].replace(/\u200b/g, '').replace(/\s+/g, ' ').trim();
+          for (var lb = 0; lb < btnLabels.length; lb++) {
+            if (line.indexOf(btnLabels[lb]) !== -1) { line = line.split(btnLabels[lb]).join(' '); }
+          }
+          line = line.replace(/\s+/g, ' ').trim();
+          if (!line || skip.test(line)) { continue; }
+          if (lines.indexOf(line) === -1) { lines.push(line); }
+          if (lines.length >= 6) { break; }
+        }
+        var first = lines.length ? lines[0] : (reqName || aria || 'Approval request');
+        var second = lines.length > 1 ? lines[1] : first;
+        permission = { id: '', action: first.slice(0, 80), summary: second.slice(0, 80), recipient: reqName, subject: first.slice(0, 160), bodyPreview: lines.join(' | ').slice(0, 400), requestedAt: Date.now() };
+      }
+    }
     var preview = null;
     var prevEl = pick(['[data-testid="last-message"]', '[data-preview-text]', '.last-message']);
     if (prevEl) {
       var pt = txt(prevEl);
       var pat = parseInt(prevEl.getAttribute('data-preview-at') || '', 10);
       if (pt) preview = { text: pt, at: isNaN(pat) ? 0 : pat };
+    }
+    if (!preview) {
+      var log = pick(['[aria-label="Chat messages"]']);
+      if (log) {
+        var hidden = log.querySelectorAll('.sr-only');
+        for (var hi = hidden.length - 1; hi >= 0; hi--) {
+          var ht = txt(hidden[hi]).replace(/^(Assistant|User)\s+message:\s*/i, '');
+          if (!ht || ht.indexOf('[[hatch_widget:') === 0) { continue; }
+          preview = { text: ht.slice(0, 400), at: Date.now() };
+          break;
+        }
+      }
     }
     return JSON.stringify({ schema: 1, loggedIn: loggedIn, tokens: tokens, unread: unread, permission: permission, preview: preview });
   } catch (e) {
