@@ -18,18 +18,20 @@ ditandatangani kunci privat yang cocok.
 
 ## 2. Konfigurasi build saat ini
 
-`app/build.gradle.kts`:
+Repo publik: **https://github.com/helgium23/muse-multi** (branch `main`). `app/build.gradle.kts` sudah
+terisi:
 
 ```kotlin
-buildConfigField("String", "UPDATE_MANIFEST_URL", "\"\"")
-buildConfigField("String", "UPDATE_PUBLIC_KEY", "\"\"")
+buildConfigField("String", "UPDATE_MANIFEST_URL",
+    "\"https://github.com/helgium23/muse-multi/releases/latest/download/update.json\"")
+buildConfigField("String", "UPDATE_PUBLIC_KEY", "\"MCowBQYDK2VwAyEAofmxYhFX7t741/22yQEJ0TVMNUT7VCro1vgwcN0lK8o=\"")
 buildConfigField("String", "UPDATE_ALLOWED_HOSTS", "\"\"")
 buildConfigField("boolean", "TEST_HOSTS_ENABLED", "false") // debug: true
 ```
 
-- `UPDATE_MANIFEST_URL` — URL HTTPS manifest, mis. `https://raw.githubusercontent.com/<owner>/<repo>/main/update.json`
-  atau `https://github.com/<owner>/<repo>/releases/latest/download/update.json`.
-- `UPDATE_PUBLIC_KEY` — kunci publik SPKI base64 hasil `publish keygen`.
+- `UPDATE_MANIFEST_URL` — URL HTTPS manifest (mengikuti rilis Latest di GitHub Releases).
+- `UPDATE_PUBLIC_KEY` — kunci publik SPKI base64 hasil `publish keygen`; kunci privatnya di
+  `kunci/muse-update-private.key`.
 - `UPDATE_ALLOWED_HOSTS` — daftar host dipisah koma; kosong → default `GitHubHosts.DEFAULT`:
   `github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com`,
   `raw.githubusercontent.com`. Host dan subdomainnya diizinkan, hanya HTTPS port 443, tanpa userinfo.
@@ -37,65 +39,54 @@ buildConfigField("boolean", "TEST_HOSTS_ENABLED", "false") // debug: true
 - `TEST_HOSTS_ENABLED` — hanya `true` di build debug; mengizinkan `http`/`https` ke `localhost`,
   `127.0.0.1`, `10.0.2.2` untuk staging MockWebServer. **Jangan** aktifkan di release.
 
-Selama `UPDATE_MANIFEST_URL` atau `UPDATE_PUBLIC_KEY` masih kosong, cek update manual akan gagal dengan
-pesan ramah (`URL_NOT_ALLOWED`) dan tidak mengunduh apa pun. Isi nilainya saat rilis (bisa langsung di
-`app/build.gradle.kts` atau lewat `-P`/env di pipeline rilis Anda).
+Jika `UPDATE_MANIFEST_URL`/`UPDATE_PUBLIC_KEY` kosong (mis. clone baru tanpa konfigurasi), cek update
+manual gagal dengan pesan ramah (`URL_NOT_ALLOWED`) dan tidak mengunduh apa pun.
 
-`app/build.gradle.kts` saat ini **belum** memiliki `signingConfigs`; `:app:assembleRelease` menghasilkan
-`app/build/outputs/apk/release/app-release-unsigned.apk` (R8 + resource shrinking aktif, ±4,8 MB;
-aturan keep ada di `app/proguard-rules.pro` untuk kotlinx.serialization dan BouncyCastle).
+Signing: `app/build.gradle.kts` membaca `kunci/keystore.properties` dan mengaktifkan
+`signingConfigs.release` bila berkas itu ada. Di mesin ini folder `kunci/` lengkap, sehingga
+`:app:assembleRelease` menghasilkan `app/build/outputs/apk/release/app-release.apk` yang **sudah
+ditandatangani** (±4,9 MB, R8 + resource shrinking aktif; aturan keep di `app/proguard-rules.pro` untuk
+kotlinx.serialization dan BouncyCastle). Tanpa folder `kunci/`, build release tetap jalan tetapi
+menghasilkan `app-release-unsigned.apk`.
+
+Isi folder `kunci/` (tidak di-commit, lihat `kunci/README-KUNCI.md`):
+
+| Berkas | Isi |
+|---|---|
+| `muse-multi-release.jks` | Keystore APK RSA 4096 PKCS12, alias `musemulti`; sertifikat SHA-256 `99b83dbf13e484b7513f96f2b7f3567ba3e0f8efaa01ff4c91215d74dd1a692f` |
+| `keystore.properties` | `storeFile`, `storePassword`, `keyAlias`, `keyPassword` (plain text lokal) |
+| `muse-update-private.key` / `muse-update-public.key` | Kunci update Ed25519 (privat/publik) |
 
 ## 3. Keystore rilis APK
 
-Buat sekali (simpan + backup offline; kehilangan keystore berarti tidak bisa memperbarui APK yang sudah
-terpasang):
+Keystore rilis sudah dibuat di `kunci/muse-multi-release.jks` (RSA 4096, PKCS12, alias `musemulti`,
+berlaku 10.000 hari, DN `CN=Muse Multi, OU=Muse Multi, O=helgium23, L=Jakarta, ST=DKI Jakarta, C=ID`).
+**Backup folder `kunci/` ke media offline** — kehilangan keystore berarti tidak bisa merilis APK baru
+yang bisa menimpa aplikasi yang sudah terpasang.
+
+Membuat ulang dari nol (hanya bila memulai repo baru; jangan lakukan pada repo yang APK-nya sudah
+beredar):
 
 ```powershell
-keytool -genkeypair -v -keystore "D:\secrets\muse-multi-release.jks" -alias musemulti `
-  -keyalg RSA -keysize 4096 -validity 10000 -storetype PKCS12
+keytool -genkeypair -v -keystore "kunci\muse-multi-release.jks" -alias musemulti `
+  -keyalg RSA -keysize 4096 -validity 10000 -storetype PKCS12 `
+  -dname "CN=Muse Multi, OU=Muse Multi, O=helgium23, L=Jakarta, ST=DKI Jakarta, C=ID"
+# samakan store password & key password, lalu tulis ke kunci\keystore.properties:
+#   storeFile=kunci/muse-multi-release.jks
+#   storePassword=<password>
+#   keyAlias=musemulti
+#   keyPassword=<password>
 ```
 
-Opsi A — daftarkan signing config di `app/build.gradle.kts` (nilai dari file properti lokal yang tidak
-di-commit, mis. `keystore.properties` di root yang juga ditambahkan ke `.gitignore`):
-
-```kotlin
-import java.util.Properties
-val keystoreProps = Properties().apply {
-    val f = rootProject.file("keystore.properties")
-    if (f.exists()) f.inputStream().use { load(it) }
-}
-
-android {
-    signingConfigs {
-        create("release") {
-            if (keystoreProps.isNotEmpty()) {
-                storeFile = file(keystoreProps.getProperty("storeFile"))
-                storePassword = keystoreProps.getProperty("storePassword")
-                keyAlias = keystoreProps.getProperty("keyAlias")
-                keyPassword = keystoreProps.getProperty("keyPassword")
-            }
-        }
-    }
-    buildTypes {
-        release {
-            signingConfig = signingConfigs.getByName("release")
-            // ... isMinifyEnabled, proguardFiles, dll.
-        }
-    }
-}
-```
-
-Opsi B — tanda tangani APK unsigned secara manual:
+Memeriksa APK hasil build (opsional):
 
 ```powershell
-& "$env:ANDROID_HOME\build-tools\36.0.0\apksigner.bat" sign `
-  --ks "D:\secrets\muse-multi-release.jks" --ks-key-alias musemulti `
-  --out "dist\app-release.apk" "app\build\outputs\apk\release\app-release-unsigned.apk"
-& "$env:ANDROID_HOME\build-tools\36.0.0\apksigner.bat" verify --print-certs "dist\app-release.apk"
+& "C:\Users\helgi\AppData\Local\Android\Sdk\build-tools\36.0.0\apksigner.bat" verify --verbose --print-certs `
+  "app\build\outputs\apk\release\app-release.apk"
 ```
 
 (`ANDROID_HOME` di mesin ini: `C:\Users\helgi\AppData\Local\Android\Sdk`; sesuaikan versi build-tools
-yang terpasang.)
+yang terpasang — saat ini `34.0.0` dan `36.0.0`.)
 
 ## 4. Kunci & CLI pembaruan (`:tools:publish`)
 
@@ -147,14 +138,56 @@ diunggah (hash & ukuran diperiksa dari berkas `--apk`).
 
 ## 5. Hosting di GitHub Releases
 
-1. Repositori publik `<owner>/<repo>` (atau aset rilis publik).
-2. Buat rilis/tag `v1.1.0`, unggah `app-release.apk` dan `update.json` sebagai aset rilis.
-   `apkUrl` di manifest: `https://github.com/<owner>/<repo>/releases/download/v1.1.0/app-release.apk`
+Repo publik: **https://github.com/helgium23/muse-multi**. Aplikasi terpasang mengambil manifest dari
+`https://github.com/helgium23/muse-multi/releases/latest/download/update.json`; APK diunduh dari
+`https://github.com/helgium23/muse-multi/releases/download/v<versi>/app-release.apk`.
+
+### 5.1 Rilis cepat dengan `scripts/release.ps1`
+
+Satu perintah untuk seluruh pipeline rilis (butuh: working tree bersih, `gh` CLI sudah login dengan
+akses push — saat ini akun `helgium23`, JDK 21, folder `kunci/` lengkap):
+
+```powershell
+.\scripts\release.ps1 -VersionName 1.1.0 -Changelog "Fitur baru A", "Perbaikan B" `
+  -Notes "Ringkasan rilis untuk halaman GitHub Release" -MinSupported 1
+```
+
+Yang dilakukan skrip:
+
+1. Menghitung `versionCode` baru (`current + 1`, atau `-VersionCode N`), memperbarui
+   `versionCode`/`versionName` di `app/build.gradle.kts` (UTF-8 tanpa BOM). Menolak tag/release yang
+   sudah ada di origin.
+2. Menjalankan `:app:testDebugUnitTest :tools:publish:test` (lewati dengan `-SkipTests`).
+3. Build `:app:assembleRelease :tools:publish:installDist`, memverifikasi tanda tangan APK dengan
+   `apksigner` (skrip mencari `build-tools` terbaru dari `ANDROID_HOME` / `local.properties`).
+4. Menandatangani `update.json` dengan `kunci/muse-update-private.key`
+   (`apkUrl = https://github.com/<owner>/<repo>/releases/download/v<versi>/app-release.apk`), lalu
+   memverifikasinya dengan `kunci/muse-update-public.key` + APK hasil build.
+5. Menyimpan arsip lokal di `dist/v<versi>/` (`app-release.apk`, `update.json`, `RELEASE_NOTES.md`) dan
+   salinan kerja di `dist/app-release.apk` + `dist/update.json`.
+6. Commit `app/build.gradle.kts` (`Release v<versi> (versionCode N)`), push ke branch aktif, lalu
+   `gh release create v<versi> app-release.apk update.json --latest --target <branch>` dengan judul
+   `Muse Multi v<versi>` dan catatan rilis dari `-Notes` + daftar `-Changelog`.
+7. Jika langkah sebelum commit gagal, perubahan `app/build.gradle.kts` di-rollback otomatis.
+
+Opsi lain: `-Mandatory` (update wajib), `-MinSupported N` (versi minimum yang didukung; pengguna di
+bawah N wajib update), `-VersionCode N`, `-DryRun` (tampilkan rencana tanpa mengubah berkas), `-SkipTests`.
+
+Catatan: skrip memakai `gh repo view` untuk mengetahui `owner/repo`, jadi jalankan dari clone ini dan
+pastikan `gh auth status` menunjukkan akun yang punya akses push. Setelah rilis, URL manifest di atas
+langsung mengarah ke `update.json` rilis baru (Latest).
+
+### 5.2 Langkah manual (tanpa skrip)
+
+1. Repositori publik `helgium23/muse-multi` (atau aset rilis publik).
+2. Naikkan `versionCode`/`versionName` di `app/build.gradle.kts`, build APK release bertanda tangan,
+   lalu buat rilis/tag `v<versi>` dan unggah `app-release.apk` + `update.json` sebagai aset rilis.
+   `apkUrl` di manifest: `https://github.com/helgium23/muse-multi/releases/download/v<versi>/app-release.apk`
    (GitHub akan redirect ke `objects.githubusercontent.com` / `release-assets.githubusercontent.com` —
    keduanya ada di allowlist default; fetcher mengikuti maks. 3 redirect HTTPS, host redirect juga harus
    lolos allowlist).
-3. `UPDATE_MANIFEST_URL` dapat memakai `https://github.com/<owner>/<repo>/releases/latest/download/update.json`
-   atau `raw.githubusercontent.com` (jika `update.json` juga di-commit ke branch utama).
+3. `UPDATE_MANIFEST_URL` memakai `https://github.com/helgium23/muse-multi/releases/latest/download/update.json`
+   (alternatif: `raw.githubusercontent.com` bila `update.json` juga di-commit ke branch utama).
 4. Jika memakai domain sendiri, tambahkan host-nya ke `UPDATE_ALLOWED_HOSTS` **sebelum** build APK
    (kunci publik & URL manifest tertanam di APK; mengubahnya butuh rilis APK baru).
 
@@ -205,6 +238,8 @@ diunggah (hash & ukuran diperiksa dari berkas `--apk`).
 
 ## 9. Checklist rilis
 
+Checklist ini sudah dilakukan otomatis oleh `.\scripts\release.ps1` (kecuali uji perangkat & backup):
+
 - [ ] `UPDATE_MANIFEST_URL`, `UPDATE_PUBLIC_KEY`, `UPDATE_ALLOWED_HOSTS` terisi benar di build release.
 - [ ] `TEST_HOSTS_ENABLED=false` di release (default).
 - [ ] `versionCode`/`versionName` di `app/build.gradle.kts` sama dengan argumen `sign`.
@@ -214,4 +249,5 @@ diunggah (hash & ukuran diperiksa dari berkas `--apk`).
 - [ ] Unggah APK + `update.json` ke GitHub Releases; cek URL `apkUrl` dapat diakses tanpa login.
 - [ ] Uji update dari versi lama di emulator/HP (termasuk izin pasang aplikasi tak dikenal) dan uji
       rollback manifest.
-- [ ] Backup keystore & `private.key` di lokasi aman terpisah.
+- [ ] Backup folder `kunci/` (keystore APK + `keystore.properties` + kunci update) di lokasi aman
+      terpisah.

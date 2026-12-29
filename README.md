@@ -6,7 +6,8 @@ situs resmi `muse.ai` (aplikasi tidak pernah menyimpan kata sandi), dan pembarua
 dengan manifest bertanda tangan Ed25519.
 
 - **Application ID:** `id.musemulti.app`
-- **Versi awal:** `1.0.0` (`versionCode 1`)
+- **Repo GitHub (publik):** <https://github.com/helgium23/muse-multi> · **Rilis terbaru:** <https://github.com/helgium23/muse-multi/releases/latest>
+- **Versi awal:** `1.0.0` (`versionCode 1`); rilis pembaruan pertama `1.0.1` (`versionCode 2`)
 - **Android:** minSdk 26, compileSdk/targetSdk 35
 - **Bahasa UI:** Indonesia dan Inggris (berganti langsung di Pengaturan)
 - **Spesifikasi lengkap:** [`PLAN-BACKEND.md`](PLAN-BACKEND.md) (§0–§10) dan [`PLAN.md`](PLAN.md)
@@ -55,9 +56,9 @@ dengan manifest bertanda tangan Ed25519.
 # Install ke emulator/HP yang terhubung
 adb install -r app\build\outputs\apk\debug\app-debug.apk
 
-# Release APK (unsigned sampai signing keystore dikonfigurasi - lihat docs/RELEASE.md)
+# Release APK bertanda tangan (memakai kunci di kunci/keystore.properties; tanpa folder kunci/ -> unsigned)
 .\gradlew.bat :app:assembleRelease
-# hasil: app\build\outputs\apk\release\app-release-unsigned.apk (~4,8 MB, R8 + shrink resources)
+# hasil: app\build\outputs\apk\release\app-release.apk (~4,9 MB, R8 + shrink resources, ditandatangani keystore rilis)
 ```
 
 Debug build mengaktifkan `TEST_HOSTS_ENABLED=true` (hanya untuk host loopback/`10.0.2.2` pada
@@ -95,6 +96,8 @@ app/                         Aplikasi Android (Kotlin, Jetpack Compose, Room, Da
   src/test/                  Tes L0 JVM + L1 Robolectric (lihat docs/TESTING.md)
   schemas/                   Skema Room hasil ekspor KSP
 tools/publish/               CLI rilis (Kotlin/JVM): keygen, sign, verify manifest Ed25519
+scripts/release.ps1          Rilis satu perintah: bump versi, tes, build APK bertanda tangan, sign manifest, GitHub Release
+kunci/                       (lokal, tidak di-commit) keystore APK + kunci update Ed25519 + keystore.properties
 design/                      Sumber desain v1.2 (FigCraft) + prototipe HTML (simulasi, bukan app)
 docs/                        TESTING.md, RELEASE.md, SPIKE-REPORT.md, screens/ (tangkapan layar smoke)
 PLAN.md, PLAN-BACKEND.md     Spesifikasi desain & backend (sumber kebenaran)
@@ -129,21 +132,34 @@ PLAN.md, PLAN-BACKEND.md     Spesifikasi desain & backend (sumber kebenaran)
 
 ## Pembaruan & rilis
 
-Ringkasan alur (detail di [`docs/RELEASE.md`](docs/RELEASE.md)):
+Repo GitHub publik aktif: **<https://github.com/helgium23/muse-multi>**. Aplikasi membaca manifest dari
+`https://github.com/helgium23/muse-multi/releases/latest/download/update.json`; kunci publik Ed25519
+sudah tertanam di `BuildConfig.UPDATE_PUBLIC_KEY`. APK dan `update.json` selalu diunggah sebagai aset
+GitHub Release (rilis ditandai **Latest**).
 
-1. Buat sekali pasangan kunci update: `publish keygen --out private.key --pub public.key` (kunci privat
-   tidak pernah masuk repo). Tempel kunci publik ke `BuildConfig.UPDATE_PUBLIC_KEY`.
-2. Isi `UPDATE_MANIFEST_URL` dan (opsional) `UPDATE_ALLOWED_HOSTS` di `app/build.gradle.kts`, naikkan
-   `versionCode`/`versionName`, build APK release yang sudah ditandatangani.
-3. Tanda tangani manifest: `publish sign --apk app-release.apk --version-code N --version-name X.Y.Z
-   --apk-url https://github.com/<owner>/<repo>/releases/download/vX.Y.Z/app-release.apk --min-supported M
-   --changelog "..." --key private.key --out update.json`.
-4. Unggah APK + `update.json` ke GitHub Releases (repo publik); `update.json` juga boleh di-host di
-   `raw.githubusercontent.com` pada branch utama.
+Semua kunci rahasia ada di folder lokal `kunci/` (masuk `.gitignore`, **tidak** ikut ke GitHub):
 
-Saat ini `UPDATE_MANIFEST_URL` dan `UPDATE_PUBLIC_KEY` masih kosong (placeholder) sehingga cek update
-manual akan menghasilkan pesan kesalahan yang ramah (`URL_NOT_ALLOWED`) sampai konfigurasi rilis diisi.
-`TEST_HOSTS_ENABLED` hanya `true` di build debug.
+- `muse-multi-release.jks` + `keystore.properties` — keystore penanda tangan APK (dibaca
+  `app/build.gradle.kts` lewat `signingConfigs`; tanpa folder ini build release tetap jalan tetapi unsigned).
+- `muse-update-private.key` / `muse-update-public.key` — kunci penanda tangan `update.json`.
+- Lihat `kunci/README-KUNCI.md` — **backup folder `kunci/` ke media offline**.
+
+Rilis berikutnya cukup satu perintah (versionCode naik otomatis, tes dijalankan, APK release dibangun &
+ditandatangani, manifest ditandatangani + diverifikasi, commit + push, GitHub Release + aset dibuat):
+
+```powershell
+.\scripts\release.ps1 -VersionName 1.1.0 -Changelog "Fitur baru A", "Perbaikan B" `
+  -Notes "Ringkasan rilis" -MinSupported 1
+# opsional: -Mandatory (update wajib), -VersionCode N, -SkipTests, -DryRun
+```
+
+Skrip menolak jalan bila working tree kotor atau tag/release sudah ada. Hasil lokal diarsipkan di
+`dist/v<versi>/`. Detail manual, rollback, dan staging ada di [`docs/RELEASE.md`](docs/RELEASE.md).
+
+Perilaku di aplikasi: cek otomatis saat cold start maks. 1×/24 jam; update non-wajib muncul sebagai
+kartu di **Pengaturan** (Unduh → Pasang), update wajib (`-Mandatory` atau `-MinSupported` lebih besar
+dari versionCode terpasang) memunculkan sheet yang tidak bisa ditutup. `TEST_HOSTS_ENABLED` hanya `true`
+di build debug.
 
 ## Keamanan & privasi
 
@@ -155,7 +171,7 @@ manual akan menghasilkan pesan kesalahan yang ramah (`URL_NOT_ALLOWED`) sampai k
 - PIN App Lock di-hash PBKDF2-HMAC-SHA256 (120.000 iterasi, salt 16 byte, 256-bit) dan disimpan di
   DataStore; lockout 30 detik setelah 5 percobaan salah. Kata sandi/ PIN tidak pernah dilog.
 - Log (`SafeLog`) hanya aktif di build debug dan tidak memuat data sensitif.
-- Kunci privat update dan keystore rilis tidak di-commit (lihat `.gitignore`).
+- Kunci privat update dan keystore rilis tersimpan di folder lokal `kunci/` dan tidak di-commit (lihat `.gitignore`).
 
 ## Status implementasi
 
@@ -164,9 +180,9 @@ manual akan menghasilkan pesan kesalahan yang ramah (`URL_NOT_ALLOWED`) sampai k
 | B0 Spyke & persiapan emulator | Selesai untuk emulator (`muse_api35`, WebView 124.0.6367.219, `MULTI_PROFILE` didukung); verifikasi DOM nyata belum (lihat `docs/SPIKE-REPORT.md`) |
 | B1–B5 | Selesai: scaffold, backend, engine sesi, updater, UI lengkap; build & smoke test emulator lulus |
 | B6 Tes L0/L1 + tool publish | Selesai: 367 tes lulus; L2 instrumented, tes Compose UI, `T-PERF-01` belum |
-| B7 Rilis | Belum: keystore rilis, repo GitHub, URL & kunci publik update, staging end-to-end, checklist M1–M24 dengan akun Muse nyata |
+| B7 Rilis | Sebagian: repo GitHub publik <https://github.com/helgium23/muse-multi>, keystore rilis + kunci update (folder `kunci/`), signingConfig, URL & kunci publik update, skrip rilis, dan GitHub Releases (v1.0.0 baseline + v1.0.1 pembaruan) sudah aktif. Belum: checklist L3/M1–M24 dengan akun Muse nyata, staging OEM, L2 instrumented |
 
-Catatan: repositori ini belum diinisialisasi sebagai repo git (tidak ada commit).
+Riwayat git ada di branch `main` (repo publik di atas); folder `kunci/` dan `dist/` tidak di-commit.
 
 ## Dokumentasi
 
