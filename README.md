@@ -7,7 +7,7 @@ dengan manifest bertanda tangan Ed25519.
 
 - **Application ID:** `id.musemulti.app`
 - **Repo GitHub (publik):** <https://github.com/helgium23/muse-multi> · **Rilis terbaru:** <https://github.com/helgium23/muse-multi/releases/latest>
-- **Rilis:** `1.0.0` (`versionCode 1`) → `1.0.1` (`2`) → `1.0.2` (`3`) → `1.0.3` (`4`, saldo token realtime)
+- **Rilis:** `1.0.0` (`versionCode 1`) → `1.0.1` (`2`) → `1.0.2` (`3`) → `1.0.3` (`4`, saldo token realtime) → `1.0.4` (`5`, perbaikan audit UI/tombol/fungsi)
 - **Android:** minSdk 26, compileSdk/targetSdk 35
 - **Bahasa UI:** Indonesia dan Inggris (berganti langsung di Pengaturan)
 - **Spesifikasi lengkap:** [`PLAN-BACKEND.md`](PLAN-BACKEND.md) (§0–§10) dan [`PLAN.md`](PLAN.md)
@@ -191,7 +191,7 @@ di build debug.
 | B0 Spyke & persiapan emulator | Selesai untuk emulator (`muse_api35`, WebView 124.0.6367.219, `MULTI_PROFILE` didukung); DOM `muse.ai` nyata terverifikasi 29 Des 2026 untuk shell "hatch" → selector v2 (lihat `docs/SPIKE-REPORT.md` §4) |
 | B1–B5 | Selesai: scaffold, backend, engine sesi, updater, UI lengkap; build & smoke test emulator lulus |
 | B6 Tes L0/L1 + tool publish | Selesai: 394 tes lulus (383 `:app` + 11 `:tools:publish`); L2 instrumented, tes Compose UI, `T-PERF-01` belum |
-| B7 Rilis | Sebagian: repo GitHub publik <https://github.com/helgium23/muse-multi>, keystore rilis + kunci update (folder `kunci/`), signingConfig, URL & kunci publik update, skrip rilis, GitHub Releases (v1.0.0 baseline, v1.0.1, v1.0.2, v1.0.3 dengan saldo token realtime), update online v1.0.0 → v1.0.1 terbukti di emulator (cek otomatis, unduh, verifikasi, izin, pasang), dan DOM akun Muse nyata terverifikasi (deteksi login, ekstraksi pratinjau, saldo token realtime, kontrak skrip izin/komposer). Belum: kartu izin nyata & pengiriman chat nyata sampai tuntas, login Meta popup/SSO, staging OEM, L2 instrumented |
+| B7 Rilis | Sebagian: repo GitHub publik <https://github.com/helgium23/muse-multi>, keystore rilis + kunci update (folder `kunci/`), signingConfig, URL & kunci publik update, skrip rilis, GitHub Releases (v1.0.0 baseline, v1.0.1, v1.0.2, v1.0.3 dengan saldo token realtime, v1.0.4 perbaikan audit UI/tombol/fungsi), update online v1.0.0 → v1.0.1 terbukti di emulator (cek otomatis, unduh, verifikasi, izin, pasang), dan DOM akun Muse nyata terverifikasi (deteksi login, ekstraksi pratinjau, saldo token realtime, kontrak skrip izin/komposer). Belum: kartu izin nyata & pengiriman chat nyata sampai tuntas, login Meta popup/SSO, staging OEM, L2 instrumented, pemasangan OTA v1.0.4 di emulator |
 
 Riwayat git ada di branch `main` (repo publik di atas); folder `kunci/` dan `dist/` tidak di-commit.
 

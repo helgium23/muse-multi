@@ -330,5 +330,16 @@ pesan chat nyata sampai muncul di log, file chooser, dialog izin kamera/mikrofon
 profil setelah proses dimatikan, dan rotasi layar sesi. Rilis v1.0.3 (versionCode 4, saldo token
 realtime) sudah terbit lewat `scripts/release.ps1`: APK SHA-256 `4EE6C16E3C3315E1CB3D516456ADD92349F53BC230E6A494CE8454C7297F406D`,
 `update.json` SHA-256 `B2FE62A9A919AD73A26790D26778CF73F024D720EB07D0921A7E582FEC645B0E`; aset `update.json`
-dan APK di URL `latest` sudah dicek cocok dengan arsip lokal `dist/v1.0.3/`. Update online dari perangkat
-belum diuji ulang untuk v1.0.2/v1.0.3 (emulator dipertahankan memakai build debug berisi sesi nyata).
+dan APK di URL `latest` sudah dicek cocok dengan arsip lokal `dist/v1.0.3/`.
+
+Rilis **v1.0.4** (versionCode 5, perbaikan audit UI/tombol/fungsi, 29 Des 2026) juga sudah terbit lewat
+`scripts/release.ps1` (commit rilis `1ec360c`, tag `v1.0.4`, GitHub Release
+<https://github.com/helgium23/muse-multi/releases/tag/v1.0.4>): APK SHA-256
+`817616DFD0E473854A955DEFDE940C25301B2FA27DD4B89BFE285AEA77FA67CA` (4.877.659 byte), `update.json`
+SHA-256 `6AD70ACAE2406219C2B2B436BDF4D7EBDF8B1856454A3D51C8DD52670E18E686` (957 byte, `versionCode=5`,
+`versionName=1.0.4`, `minSupportedVersionCode=1`, `mandatory=false`, 5 changelog). Sebelum rilis,
+`scripts/release.ps1` diperbaiki agar tahan terhadap peringatan stderr native di Windows PowerShell 5.1
+dan rollback-nya meng-unstage `app/build.gradle.kts` (commit `bef75f5`). Aset `latest/download/update.json`
+dan digest APK di GitHub Release sudah dicek cocok dengan arsip lokal `dist/v1.0.4/` (SHA-256 sama).
+Update online dari perangkat belum diuji ulang untuk v1.0.2/v1.0.3/v1.0.4 (emulator dipertahankan
+memakai build debug berisi sesi nyata).

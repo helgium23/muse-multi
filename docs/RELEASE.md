@@ -143,22 +143,23 @@ Repo publik: **https://github.com/helgium23/muse-multi**. Aplikasi terpasang men
 `https://github.com/helgium23/muse-multi/releases/download/v<versi>/app-release.apk`.
 
 Status 29 Des 2026: rilis **v1.0.0** (baseline, versionCode 1), **v1.0.1** (versionCode 2),
-**v1.0.2** (versionCode 3, selector & skrip disesuaikan dengan DOM `muse.ai` nyata / v2), dan
-**v1.0.3** (versionCode 4, saldo token realtime via `fetchSubscriptionAction`) sudah terbit lewat
-`scripts/release.ps1`. Update online v1.0.0 → v1.0.1 sudah diverifikasi end-to-end di emulator
-`muse_api35` (cek otomatis, unduh, verifikasi SHA-256, izin pemasangan, pasang) — detail di
-`docs/TESTING.md`. Untuk v1.0.2 dan v1.0.3, aset rilis dan `update.json` di URL `latest` sudah dicek
-cocok dengan arsip lokal (`dist/v1.0.2/`, `dist/v1.0.3/`; v1.0.3: APK SHA-256
-`4EE6C16E3C3315E1CB3D516456ADD92349F53BC230E6A494CE8454C7297F406D`, manifest
-`B2FE62A9A919AD73A26790D26778CF73F024D720EB07D0921A7E582FEC645B0E`), tetapi pemasangan update
-daring v1.0.1 → v1.0.2/v1.0.3 belum diulang di emulator karena emulator dipertahankan memakai build
-debug berisi sesi Muse nyata untuk verifikasi DOM.
+**v1.0.2** (versionCode 3, selector & skrip disesuaikan dengan DOM `muse.ai` nyata / v2),
+**v1.0.3** (versionCode 4, saldo token realtime via `fetchSubscriptionAction`), dan **v1.0.4**
+(versionCode 5, perbaikan audit UI/tombol/fungsi) sudah terbit lewat `scripts/release.ps1`. Update
+online v1.0.0 → v1.0.1 sudah diverifikasi end-to-end di emulator `muse_api35` (cek otomatis, unduh,
+verifikasi SHA-256, izin pemasangan, pasang) — detail di `docs/TESTING.md`. Untuk v1.0.2, v1.0.3, dan
+v1.0.4, aset rilis dan `update.json` di URL `latest` sudah dicek cocok dengan arsip lokal
+(`dist/v1.0.2/`, `dist/v1.0.3/`, `dist/v1.0.4/`):
 
-Setelah v1.0.3, audit UI/tombol/fungsi (29 Des 2026) menghasilkan perbaikan di branch `main` (state
-updater & lembar wajib, validasi per-field, retry login, undo `isNew`, guard sibuk, aksesibilitas/inset;
-lihat `docs/TESTING.md`). Perbaikan ini **belum** dirilis sebagai versi baru pada saat dokumen ini
-diperbarui; rilis berikutnya memakai `scripts/release.ps1` dengan `versionCode` lebih tinggi (mis.
-v1.0.4 / versionCode 5).
+| Rilis | versionCode | APK SHA-256 | `update.json` SHA-256 | Ukuran APK |
+|---|---:|---|---|---:|
+| v1.0.3 | 4 | `4EE6C16E3C3315E1CB3D516456ADD92349F53BC230E6A494CE8454C7297F406D` | `B2FE62A9A919AD73A26790D26778CF73F024D720EB07D0921A7E582FEC645B0E` | 4.877.667 B |
+| v1.0.4 | 5 | `817616DFD0E473854A955DEFDE940C25301B2FA27DD4B89BFE285AEA77FA67CA` | `6AD70ACAE2406219C2B2B436BDF4D7EBDF8B1856454A3D51C8DD52670E18E686` | 4.877.659 B |
+
+Pemasangan update daring v1.0.1 → v1.0.2/v1.0.3/v1.0.4 belum diulang di emulator karena emulator
+dipertahankan memakai build debug berisi sesi Muse nyata untuk verifikasi DOM. Perbaikan audit pada
+v1.0.4 mencakup state updater & lembar wajib, validasi per-field, retry login, undo `isNew`, guard
+sibuk, serta aksesibilitas/inset (lihat `docs/TESTING.md`).
 
 ### 5.1 Rilis cepat dengan `scripts/release.ps1`
 
@@ -190,6 +191,11 @@ Yang dilakukan skrip:
 
 Opsi lain: `-Mandatory` (update wajib), `-MinSupported N` (versi minimum yang didukung; pengguna di
 bawah N wajib update), `-VersionCode N`, `-DryRun` (tampilkan rencana tanpa mengubah berkas), `-SkipTests`.
+
+Catatan Windows PowerShell 5.1: `Invoke-Native` menjalankan tool native dengan
+`$ErrorActionPreference = "Continue"` dan menentukan sukses dari exit code saja, sehingga peringatan
+stderr yang tidak berbahaya (mis. peringatan CRLF dari `git add` atau progres `gh`) tidak menghentikan
+rilis. Saat rilis gagal sebelum commit, `app/build.gradle.kts` di-unstage dan dipulihkan dari `HEAD`.
 
 Catatan: skrip memakai `gh repo view` untuk mengetahui `owner/repo`, jadi jalankan dari clone ini dan
 pastikan `gh auth status` menunjukkan akun yang punya akses push. Setelah rilis, URL manifest di atas
