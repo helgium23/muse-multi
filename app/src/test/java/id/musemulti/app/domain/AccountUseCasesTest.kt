@@ -593,6 +593,39 @@ class AccountUseCasesTest {
     }
 
     @Test
+    fun `T-ACC-21b manual rename locks name and quick login completion keeps it`() = runTest {
+        val env = newEnv()
+        try {
+            val t = env.beginQuickLogin.invoke().ok()
+            val initial = env.db.accountDao().getById(t.accountId)!!
+            assertThat(initial.name).isEqualTo("Muse")
+            assertThat(initial.nameLocked).isFalse()
+            // Label-only and identical-name edits do not lock the name.
+            assertThat(env.updateAccount.invoke(t.accountId, label = "catatan").ok().nameLocked).isFalse()
+            assertThat(env.updateAccount.invoke(t.accountId, name = "Muse").ok().nameLocked).isFalse()
+            // A real rename locks it; later label edits and same-name saves keep it locked.
+            val renamed = env.updateAccount.invoke(t.accountId, name = "  Kerja  ").ok()
+            assertThat(renamed.name).isEqualTo("Kerja")
+            assertThat(renamed.nameLocked).isTrue()
+            assertThat(env.updateAccount.invoke(t.accountId, label = "baru").ok().nameLocked).isTrue()
+            assertThat(env.updateAccount.invoke(t.accountId, name = "Kerja").ok().nameLocked).isTrue()
+            // Completing quick login must not overwrite the manual name with detected identity.
+            val r = env.completeLogin.invoke(t.accountId, AccountIdentity(detectedName = "Nama Terdeteksi")).ok()
+            assertThat(r.activated).isTrue()
+            assertThat(r.renamedTo).isNull()
+            assertThat(r.finalName).isEqualTo("Kerja")
+            val row = env.db.accountDao().getById(t.accountId)!!
+            assertThat(row.name).isEqualTo("Kerja")
+            assertThat(row.nameLocked).isTrue()
+            assertThat(row.label).isEqualTo("baru")
+            // Quick login without a manual rename still adopts the detected name.
+            val t2 = env.beginQuickLogin.invoke().ok()
+            val r2 = env.completeLogin.invoke(t2.accountId, AccountIdentity(detectedName = "Akun Lain")).ok()
+            assertThat(r2.renamedTo).isEqualTo("Akun Lain")
+        } finally { env.close() }
+    }
+
+    @Test
     fun `T-ACC-28 CompleteLogin sanitizes detected name and identity hint`() = runTest {
         val env = newEnv()
         try {

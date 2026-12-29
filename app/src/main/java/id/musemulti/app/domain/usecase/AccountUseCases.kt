@@ -207,7 +207,7 @@ class CompleteLoginUseCase(
         var renamedTo: String? = null
         var newLabel = acc.label
 
-        if (mode == LoginMode.QUICK_LOGIN) {
+        if (mode == LoginMode.QUICK_LOGIN && !acc.nameLocked) {
             val cleaned = identity?.detectedName?.let { AccountValidator.normalizeName(it) }.orEmpty()
             val cut = id.musemulti.app.core.Texts.truncateCodePoints(cleaned, AccountValidator.MAX_NAME).trim()
             if (cut.isNotEmpty()) {
@@ -431,7 +431,11 @@ class UpdateAccountUseCase(
                         is NameValidation.Valid -> r.value
                         is NameValidation.Invalid -> throw RollbackException(AppError.Validation(r.code))
                     }
-                    updated = updated.copy(name = v)
+                    updated = updated.copy(
+                        name = v,
+                        // A manual rename wins over any later detected Muse identity.
+                        nameLocked = if (v != acc.name) true else acc.nameLocked,
+                    )
                 }
                 if (label != null) {
                     when (val r = AccountValidator.validateLabel(label)) {

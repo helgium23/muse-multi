@@ -584,21 +584,29 @@ fun SheetOption(
     badge: (@Composable () -> Unit)? = null,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    destructive: Boolean = false,
 ) {
     val p = LocalMusePalette.current
     Row(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
-            .background(p.option)
+            .background(if (destructive) p.redSoft else p.option)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, color = p.ink, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-            if (subtitle != null) Text(subtitle, color = p.sub, fontSize = 12.5.sp, modifier = Modifier.padding(top = 1.dp))
+            Text(title, color = if (destructive) p.red else p.ink, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            if (subtitle != null) {
+                Text(
+                    subtitle,
+                    color = if (destructive) p.red.copy(alpha = 0.75f) else p.sub,
+                    fontSize = 12.5.sp,
+                    modifier = Modifier.padding(top = 1.dp),
+                )
+            }
         }
         badge?.invoke()
     }

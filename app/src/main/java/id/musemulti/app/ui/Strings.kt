@@ -426,4 +426,40 @@ class MuseStrings(val lang: Lang) {
         "Camera/microphone permission was denied in Android settings.",
     )
     val downloadOpening get() = t("Membuka unduhan di browser…", "Opening download in the browser…")
+
+    // ---------------------------------------------------------------- Notifications
+    val notifSec get() = t("Notifikasi", "Notifications")
+    val notifRowTitle get() = t("Notifikasi Pesan", "Message Notifications")
+    val notifRowSub get() = t("Pesan baru dari semua akun Muse", "New messages from all Muse accounts")
+    val notifOpenSettings get() = t("Buka Setelan Notifikasi", "Open Notification Settings")
+    val notifOpenSettingsSub get() = t("Izin notifikasi belum diberikan", "Notification permission isn't granted yet")
+    val notifBatteryTitle get() = t("Optimasi Baterai", "Battery Optimization")
+    val notifBatterySubDone get() = t("Tanpa batas untuk Muse Multi", "Unrestricted for Muse Multi")
+    val notifBatterySubLimited get() = t("Bisa menunda notifikasi di latar belakang", "May delay notifications in the background")
+    val notifChannelMonitor get() = t("Pemantauan akun", "Account monitoring")
+    val notifChannelMonitorDesc get() = t("Status pemantauan akun Muse di latar belakang", "Background Muse account monitoring status")
+    val notifChannelMessages get() = t("Pesan baru", "New messages")
+    val notifChannelMessagesDesc get() = t("Pemberitahuan pesan baru dari akun Muse", "New message alerts from Muse accounts")
+    val notifNewMessage get() = t("Pesan baru masuk", "New message")
+    fun notifMonitorText(count: Int): String = when {
+        count <= 0 -> t("Menunggu akun aktif", "Waiting for an active account")
+        en -> "Monitoring $count ${if (count == 1) "account" else "accounts"}"
+        else -> "Memantau $count akun"
+    }
+    val notifPermissionDeniedToast get() = t("Izin notifikasi diperlukan untuk mengaktifkan notifikasi.", "Notification permission is required to turn on notifications.")
+
+    // ---------------------------------------------------------------- Account long-press menu
+    val menuPin get() = t("Sematkan", "Pin")
+    val menuUnpin get() = t("Lepas Sematan", "Unpin")
+    val menuPinSub get() = t("Tampilkan di bagian atas Beranda", "Show at the top of Home")
+    val menuUnpinSub get() = t("Kembalikan ke urutan biasa", "Return to the regular order")
+    val menuRename get() = t("Ubah Nama", "Rename")
+    val menuRenameSub get() = t("Ganti nama tampilan akun ini", "Change this account's display name")
+    val menuDelete get() = t("Hapus Akun", "Delete Account")
+    val menuDeleteSub get() = t("Hapus profil, sesi, dan notifikasinya", "Remove its profile, session, and notifications")
+    val menuAccountSection get() = t("Akun", "Account")
+    val renameTitle get() = t("Ubah Nama Akun", "Rename Account")
+    val renameSub get() = t("Tampil di Beranda dan judul notifikasi.", "Shown on Home and in notification titles.")
+    val renamePlaceholder get() = t("Nama akun", "Account name")
+    val renameFailed get() = t("Nama belum bisa disimpan. Coba lagi.", "Couldn't save the name. Try again.")
 }

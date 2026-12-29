@@ -16,6 +16,14 @@ import id.musemulti.app.core.Lang
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -35,6 +43,7 @@ data class AppPreferences(
     val autoLockTimeoutSec: Int = 60,
     val pinHash: String? = null,
     val pinSalt: String? = null,
+    val notificationsEnabled: Boolean = false,
 )
 
 class PreferencesRepository(private val dataStore: DataStore<Preferences>) {
@@ -75,6 +84,72 @@ class PreferencesRepository(private val dataStore: DataStore<Preferences>) {
 
     suspend fun setUsageActionId(value: String) = dataStore.edit { it[KEY_USAGE_ACTION_ID] = value }
 
+    suspend fun setNotificationsEnabled(value: Boolean) = dataStore.edit { it[KEY_NOTIFICATIONS_ENABLED] = value }
+
+    // ------------------------------------------------------------------ notification cursors
+    // Only numeric sequence cursors keyed by account id and hashed session key are stored;
+    // never cookies, tokens, chat text, or raw session identifiers.
+
+    private val cursorMutex = Mutex()
+
+    suspend fun notificationCursors(): Map<String, Map<String, Long>> = cursorMutex.withLock {
+        val raw = safeData.map { it[KEY_NOTIFY_CURSORS] }.distinctUntilChanged().first()
+        decodeCursors(raw)
+    }
+
+    /** Replaces the stored cursor map for one account. */
+    suspend fun saveNotificationCursors(accountId: String, cursors: Map<String, Long>) = cursorMutex.withLock {
+        dataStore.edit { prefs ->
+            val all = decodeCursors(prefs[KEY_NOTIFY_CURSORS]).toMutableMap()
+            if (cursors.isEmpty()) all.remove(accountId) else all[accountId] = cursors
+            prefs[KEY_NOTIFY_CURSORS] = encodeCursors(all)
+        }
+    }
+
+    /** Drops cursor rows for accounts that no longer exist. */
+    suspend fun pruneNotificationCursors(validAccountIds: Set<String>) = cursorMutex.withLock {
+        dataStore.edit { prefs ->
+            val all = decodeCursors(prefs[KEY_NOTIFY_CURSORS])
+            if (all.keys.all { it in validAccountIds }) return@edit
+            val kept = all.filterKeys { it in validAccountIds }
+            if (kept.isEmpty()) prefs.remove(KEY_NOTIFY_CURSORS) else prefs[KEY_NOTIFY_CURSORS] = encodeCursors(kept)
+        }
+    }
+
+    private fun decodeCursors(raw: String?): Map<String, Map<String, Long>> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        return try {
+            val root = Json.parseToJsonElement(raw) as? JsonObject ?: return emptyMap()
+            val out = LinkedHashMap<String, Map<String, Long>>()
+            for ((accountId, value) in root) {
+                val obj = value as? JsonObject ?: continue
+                val inner = LinkedHashMap<String, Long>()
+                for ((sessionKey, seqValue) in obj) {
+                    val seq = (seqValue as? JsonPrimitive)?.contentOrNull?.toLongOrNull() ?: continue
+                    inner[sessionKey] = seq
+                }
+                if (inner.isNotEmpty()) out[accountId] = inner
+            }
+            out
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
+    private fun encodeCursors(all: Map<String, Map<String, Long>>): String {
+        val root = buildJsonObject {
+            for ((accountId, cursors) in all) {
+                put(
+                    accountId,
+                    buildJsonObject {
+                        for ((key, seq) in cursors) put(key, JsonPrimitive(seq))
+                    },
+                )
+            }
+        }
+        return root.toString()
+    }
+
     companion object {
         const val FILE_NAME = "muse_prefs"
         const val DEFAULT_TIMEOUT = 60
@@ -91,6 +166,8 @@ class PreferencesRepository(private val dataStore: DataStore<Preferences>) {
         val KEY_PIN_HASH = stringPreferencesKey("pinHash")
         val KEY_PIN_SALT = stringPreferencesKey("pinSalt")
         val KEY_USAGE_ACTION_ID = stringPreferencesKey("usageActionId")
+        val KEY_NOTIFICATIONS_ENABLED = booleanPreferencesKey("notificationsEnabled")
+        val KEY_NOTIFY_CURSORS = stringPreferencesKey("notifyCursors")
 
         fun create(context: Context): PreferencesRepository {
             val ds = PreferenceDataStoreFactory.create(
@@ -131,5 +208,6 @@ private fun Preferences.toAppPreferences(): AppPreferences {
         autoLockTimeoutSec = if (timeout in PreferencesRepository.VALID_TIMEOUTS) timeout else PreferencesRepository.DEFAULT_TIMEOUT,
         pinHash = this[PreferencesRepository.KEY_PIN_HASH],
         pinSalt = this[PreferencesRepository.KEY_PIN_SALT],
+        notificationsEnabled = this[PreferencesRepository.KEY_NOTIFICATIONS_ENABLED] ?: false,
     )
 }

@@ -3,25 +3,30 @@
 Dokumen ini merangkum strategi pengujian dari `PLAN-BACKEND.md` §7, perintah menjalankannya, cakupan
 yang sudah lulus, serta pengujian yang belum diotomatiskan.
 
-## Ringkasan status (29 Des 2026)
+## Ringkasan status (30 Des 2026)
 
 | Level | Teknologi | Status |
 |---|---|---|
-| **L0** — JVM murni | JUnit 4 + Truth + `kotlinx-coroutines-test` | Lulus (bagian dari `:app:testDebugUnitTest` dan `:tools:publish:test`) |
-| **L1** — Android di JVM | Robolectric 4.14.1 (`@Config(sdk = [35])`), Room in-memory, DataStore file sementara, Compose UI test Tersedia | Lulus untuk use case/domain/data/session; **tes Compose UI & ViewModel belum ditulis** |
-| **L2** — Instrumented | Emulator API 35 + WebView nyata, `androidTest` | **Belum ada** (`app/src/androidTest` belum dibuat); `T-INS-01..18` dan `T-CACHE-I-01..04` masih manual/tertunda |
-| **L3** — Manual | Emulator `muse_api35` + akun Muse nyata | Smoke test emulator lulus; update online nyata v1.0.0 → v1.0.1 via GitHub Releases lulus di emulator (29 Des 2026); verifikasi DOM dengan akun Muse nyata (build debug) lulus untuk deteksi login, ekstraksi pratinjau, kontrak skrip izin/komposer, dan **saldo token realtime** via `fetchSubscriptionAction` (chip `3.992.955.550 token`, polling ~6 dtk); audit UI/tombol/fungsi menyeluruh (29 Des 2026, lihat bagian audit di bawah) lulus tanpa crash — kartu izin nyata & pengiriman chat nyata belum (lihat bagian L3 di bawah) |
+| **L0** — JVM murni | JUnit 4 + Truth + `kotlinx-coroutines-test` | Lulus (bagian dari `:app:testDebugUnitTest` dan `:tools:publish:test`), termasuk protokol gateway Noise/Protobuf, parser notifikasi/`PollPlanner`, dan `AccountWatcher` |
+| **L1** — Android di JVM | Robolectric 4.14.1 (`@Config(sdk = [35])`), Room in-memory, DataStore file sementara, Compose UI test Tersedia | Lulus untuk use case/domain/data/session + prefs/cursor notifikasi + `nameLocked`; **tes Compose UI & ViewModel belum ditulis** |
+| **L2** — Instrumented | Emulator API 35 + WebView nyata, `androidTest` (`app/src/androidTest`) | `NotifierSmokeTest` **2/2 lulus** di emulator `muse_api35`; `GatewayProbeLiveTest` tersedia untuk probe gateway read-only dengan akun nyata tersimpan (kondisional); `T-INS-01..18` dan `T-CACHE-I-01..04` lainnya masih manual/tertunda |
+| **L3** — Manual | Emulator `muse_api35` + akun Muse nyata | Smoke test emulator & update online v1.0.0 → v1.0.1 lulus (29 Des 2026); verifikasi DOM + saldo token realtime lulus (29 Des 2026); audit UI/tombol/fungsi lulus (29 Des 2026); **v1.0.5-dev (30 Des 2026):** notifikasi read-only (izin, FGS monitor, boot receiver, baseline senyap, toggle off), migrasi Room v1→v2, layar sesi Muse layar penuh + Back riwayat WebView, deep link notifikasi cold/warm, menu long-press Beranda (pin/rename/hapus + konfirmasi), EN/terang/gelap/font 1,3 diverifikasi di emulator (lihat bagian v1.0.5-dev di bawah) — notifikasi pesan masuk nyata end-to-end & pengiriman pesan nyata belum |
 
-Jumlah tes otomatis: **383 tes `:app` + 11 tes `:tools:publish` = 394 tes, 0 gagal, 0 error, 0 skip**.
+Jumlah tes otomatis: **417 tes `:app` + 11 tes `:tools:publish` = 428 tes, 0 gagal, 0 error, 0 skip** (JVM). L2: **2/2 `NotifierSmokeTest` lulus** (emulator API 35).
 
 ```powershell
-# semua tes
+# semua tes JVM
 .\gradlew.bat :app:testDebugUnitTest :tools:publish:test --console=plain
 
 # satu kelas / paket (pola --tests)
 .\gradlew.bat :app:testDebugUnitTest --tests "id.musemulti.app.domain.GroupAndActionsTest"
 .\gradlew.bat :app:testDebugUnitTest --tests "id.musemulti.app.update.*"
+.\gradlew.bat :app:testDebugUnitTest --tests "id.musemulti.app.notifications.*"
 .\gradlew.bat :tools:publish:test --tests "id.musemulti.publish.PublisherTest"
+
+# L2 notifier smoke di emulator (build debug + androidTest terpasang)
+adb -s emulator-5554 shell am instrument -w -e class id.musemulti.app.notifications.NotifierSmokeTest `
+  id.musemulti.app.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
 Hasil XML: `app\build\test-results\testDebugUnitTest\TEST-*.xml` dan
@@ -33,14 +38,14 @@ dengan `--tests "*T-UND-13*"` / dibaca dari laporan.
 
 ## Daftar kelas tes
 
-### `:app` (383 tes)
+### `:app` (417 tes)
 
 | Tes | Jumlah | Isi |
 |---|---:|---|
 | `core.TextingTest` (L0) | 31 | `T-VAL-01..16`, `T-I18N-01..12`, monogram, `cleanText`, `Lang`, `FileSizeFormatter`, `TokenFormatter` (termasuk Long miliaran), `RelativeTimeFormatter` |
-| `data.prefs.PreferencesRepositoryTest` (L1) | 10 | `T-PREF-01..08`, `T-PREF-10` (default, persist, restart, nilai rusak/tidak valid, `Lang`, konkurensi, fallback) + roundtrip internal `usageActionId` lintas restart tanpa mengubah `AppPreferences` |
+| `data.prefs.PreferencesRepositoryTest` (L1) | 12 | `T-PREF-01..08`, `T-PREF-10` (default, persist, restart, nilai rusak/tidak valid, `Lang`, konkurensi, fallback) + roundtrip internal `usageActionId` lintas restart tanpa mengubah `AppPreferences`; v1.0.5-dev: `notificationsEnabled` default off & roundtrip lintas restart, `notifyCursors` per akun + prune akun terhapus |
 | `data.PurgeExecutorTest` (L1) | 13 | `T-PUR-01..13` (cold start, urutan, kegagalan terisolasi + `StartupGate`, retry, undo membatalkan purge, `needsAttention`, serialisasi, `CancelNewAccount`) |
-| `domain.AccountUseCasesTest` (L1) | 23 | `T-ACC-01..21`, `T-ACC-28`, `T-ACC-29`, immutability quick-login |
+| `domain.AccountUseCasesTest` (L1) | 24 | `T-ACC-01..21`, `T-ACC-21b` (`UpdateAccount` rename mengunci `nameLocked`, login cepat tidak menimpa nama), `T-ACC-28`, `T-ACC-29`, immutability quick-login |
 | `domain.DomainPureTest` (L0/L1) | 24 | `T-ACC-22..24`, `T-ACC-25`, `T-ACC-27`, `T-GRP-21..24` (termasuk penjumlahan token Long > `Int.MAX_VALUE`), `T-SEL-01..08`, `T-SEL-10`, preview/accountRow/permissionSummary, `GroupDraftStore`, `LoginSessionRegistry`, `SessionState.from`, izin paling awal |
 | `domain.GroupAndActionsTest` (L1) | 48 | `T-ACC-30..46`, `T-GRP-01..20`, `T-UND-01..10` (+ rollback nama grup sudah dipakai saat undo) |
 | `domain.RefreshAndObserveTest` (L1) | 17 | `T-EXT-13..17` (`tokens:null` mempertahankan saldo), `T-TOK-22..24` (`RefreshUsage`: simpan saldo miliaran, no-op saat sama, pool kosong → `null`, akun hilang), `T-ACC-25..27`, `T-GRP-21/22/24`, `ObserveHome` (emisi, filter, `distinctUntilChanged`), `ObserveGroupDetail`, `ObservePickCandidates`, `ObserveChat`, `AppInfoProvider` (`T-INFO-01`) |
@@ -48,6 +53,9 @@ dengan `--tests "*T-UND-13*"` / dibaca dari laporan.
 | `domain.lock.AppLockManagerTest` (L1) | 17 | `T-LOCK-01..14` + `NeedsSetup`, disable membersihkan backgroundedAt |
 | `domain.undo.UndoManagerAndFlowsTest` (L1) | 9 | `T-UND-11..18`: manager baru tanpa offer, undo toggle pin (termasuk `null` & akun hilang), undo pindah, undo buat grup, undo tambah anggota, undo hapus grup, exception `finish`/finalize, balapan timer vs undo di batas TTL, serialisasi `offer`/`undo` konkuren |
 | `domain.usecase.ClearCacheUseCaseTest` (L0) | 8 | `T-CACHE-01..08` (`updates/` tidak disentuh, `clearHttpCache` gagal, file gagal dihapus, double-tap single-flight, thread IO) |
+| `gateway.GatewayProtocolTest` (L0, v1.0.5-dev) | 8 | handshake XX Noise + kunci transport cermin, tolak pesan 2 diubah/AEAD tag salah, urutan tulis handshake, roundtrip varint/length-delimited protobuf, bungkus request gateway, dekripsi chunk response + reset frame, perakitan multi-chunk, tolak chunk index berulang/tag salah |
+| `notifications.ChatEventParserTest` (L0, v1.0.5-dev) | 15 | parser history/subscribe (field bersarang, commentary), envelope gagal ditolak, draft/komentar tidak notifiable, klasifikasi sesi primary/thread, `PollPlanner`: baseline senyap, poll normal notifikasi unseen, draft menahan kursor, superseded oleh baris selesai, draft usang (umur/jarak), status gagal/komentar diabaikan, discovery timestamp floor, fallback key `seq`, kunci sesi ter-hash stabil, `SeenIdCache` dedupe + eviksi LRU 512 |
+| `notifications.AccountWatcherTest` (L0, v1.0.5-dev) | 8 | baseline senyap → kursor persisten → balasan selesai berikutnya notifikasi sekali; event live notifikasi langsung + dedupe dengan sweep history; draft streaming ditahan sampai selesai; komentar/gagal/dibatalkan diabaikan; side-session baru hanya notifikasi balasan terkini; akun ditekan tetap maju kursor tanpa kirim; kegagalan auth log kode aman + backoff panjang; akun dihapus menghentikan watcher setelah koneksi berakhir |
 | `session.ActivityPayloadParserTest` (L0) | 12 | `T-EXT-01..12` |
 | `session.SessionStateDetectorTest` (L0) | 15 | `T-SESS-01..15` |
 | `session.NavigationPolicyTest` (L0) | 21 | `T-NAV-01..20` |
@@ -68,6 +76,13 @@ dengan `--tests "*T-UND-13*"` / dibaca dari laporan.
 | Tes | Jumlah | Isi |
 |---|---:|---|
 | `PublisherTest` (L0) | 11 | `T-PUB-01` (2 tes, keygen API + CLI), `T-PUB-02`, `T-PUB-03` (deterministik), `T-PUB-04` (2 tes), `T-PUB-05`, `T-PUB-06` (2 tes), `T-PUB-07` (fixture lintas implementasi, byte-reproducible, CLI verify), `T-PUB-08` |
+
+### `app/src/androidTest` (L2, instrumented)
+
+| Tes | Jumlah | Isi / status |
+|---|---:|---|
+| `notifications.NotifierSmokeTest` | 2 | **Lulus 2/2 di emulator `muse_api35` (API 35, 30 Des 2026).** (1) Notifikasi pesan: kanal `muse_messages`, ID `0x4D550000..0x4D55FFFF` (monitor `1001` bukan ID pesan), judul `Akun Uji`, isi generik `Pesan baru masuk`, `when` = timestamp, `contentIntent` ada, `FLAG_AUTO_CANCEL`, tidak membocorkan `hatch_sess`/isi chat; rename via `updateTitleIfActive` memperbarui judul + isi EN tanpa mengubah `when`; `cancelMessage` menghapus. (2) Notifikasi monitor: kanal `muse_monitor`, judul `Muse Multi`, teks `Memantau 1 akun` → `Monitoring 2 accounts` → `Waiting for an active account`, ongoing + only-alert-once. |
+| `gateway.GatewayProbeLiveTest` | 1 | Probe gateway read-only terhadap akun Muse nyata tersimpan di emulator: baca cookie profil ke memori di main thread (tidak dicatat), `GatewayProbe` → handshake Noise, `chat.unread_count`, `sessions.list`, `chat.history` utama/side, `chat.subscribe` + minimal 1 record; log hanya `ProbeSummary` aman. **Kondisional**: butuh profil nyata ber-`hatch_sess`; bukan untuk CI bersih. |
 
 ## Catatan implementasi tes (L0/L1)
 
@@ -187,6 +202,28 @@ Semua tangkapan layar & dump UI diperiksa; logcat bersih dari `FATAL EXCEPTION`.
    tes lulus, 0 gagal, 0 error, 0 skip** (jumlah metode tetap; assertion `isNew` undo & reopen izin
    ditambahkan ke tes yang ada).
 
+### Implementasi & verifikasi v1.0.5-dev (30 Des 2026, build debug, `muse_api35`)
+
+**Cakupan perubahan**
+- **Notifikasi perangkat realtime (read-only):** FGS `MuseMonitorService` (`specialUse`) + satu `GatewayConnection` Noise multiplex per akun `ACTIVE`; kanal `muse_monitor` (LOW, ID 1001, ongoing) & `muse_messages` (HIGH, satu notifikasi per akun); kursor/dedupe di DataStore; izin `POST_NOTIFICATIONS`; boot receiver; pengaturan Notifikasi di Pengaturan; deep link notifikasi ke sesi akun. Tidak ada `chat.mark_seen`, pengiriman pesan, mutasi akun, WebView tersembunyi, atau penyimpanan/log cookie & token.
+- **Room v2:** `accounts.nameLocked` + `MIGRATION_1_2` (skema `app/schemas/.../2.json`), rename manual mengunci nama agar tidak ditimpa auto-name login cepat.
+- **UI:** layar sesi menjadi WebView layar penuh edge-to-edge dengan satu tombol kembali melayang; menu long-press Beranda pada baris & lingkaran avatar akun (Sematkan/Lepas Sematan, Ubah Nama, Hapus Akun, Batal); routing terpadu `ACTIVE → ChatScreen`, lainnya → `LoginScreen` (relogin otomatis).
+
+**Verifikasi emulator (build debug dipasang in-place dengan `adb install -r -t`; data, profil WebView, dan sesi akun nyata `Muse` dipertahankan; tidak ada pesan terkirim, tidak ada aksi Izinkan/Tolak, tidak ada logout; preferensi akhir: Notifikasi OFF, bahasa Indonesia, tema gelap, `font_scale` 1.0)**
+1. **Notifikasi & izin** — dialog sistem `Allow Muse Multi to send you notifications?` muncul saat sakelar `Notifikasi Pesan` dinyalakan (Android 13+); setelah diizinkan pref menjadi on dan `dumpsys activity services` menunjukkan `MuseMonitorService` foreground (`isForeground=true`, `foregroundId=1001`, tipe `0x40000000` `specialUse`); notifikasi monitor berjudul `Muse Multi` + teks `Memantau 1 akun`; kanal `muse_monitor` importance `2` (LOW, suara null, tanpa badge) dan `muse_messages` importance `4` (HIGH, suara default). Toggle OFF menghentikan service dan menghapus semua notifikasi aplikasi (0 aktif). `MY_PACKAGE_REPLACED` memulai ulang service saat pref on. Watcher log aman `accounts=1 eligible=1 foreground=true` dan `subscribed` untuk akun nyata; baseline senyap (tidak ada notifikasi pesan untuk riwayat lama) dan `notifyCursors` tersimpan di DataStore. Bug yang ditemukan & diperbaiki: crash `Can only use lower 16 bits for requestCode` dari launcher izin Compose → permintaan izin dipindah ke `MainActivity.requestNotificationPermission` dengan kode tetap `0x4D01`; `MuseNotifier.updateTitleIfActive` kini mempertahankan `when` asli; posting notifikasi monitor/log service dibuat aman; urutan pencarian akun vs pengosongan `pendingChatAccountId` di deep link diperbaiki.
+2. **L2 `NotifierSmokeTest`** — 2/2 lulus di emulator: copy generik, rentang ID, refresh judul saat rename tanpa mengubah `when`, pembatalan, tidak membocorkan `hatch_sess`/isi chat, dan teks monitor mengikuti jumlah akun + bahasa.
+3. **Migrasi Room v1→v2** — DB akun nyata di perangkat (v1) termigrasi in-place ke v2 (`nameLocked` default 0) tanpa kehilangan akun/profil; rename uji `Muse` → `Muse Dua` → `Muse` tersimpan dan tampil di Beranda/notifikasi, akun tetap `ACTIVE`; aturan quick-login tidak menimpa nama terkunci diuji di `T-ACC-21b` (L1). `nameLocked` akun nyata tetap `1` setelah uji rename (tidak memengaruhi tampilan atau sesi).
+4. **Sesi Muse layar penuh** — tap baris akun, lingkaran avatar, dan hasil Cari membuka `ChatScreen` penuh layar (WebView Muse memenuhi 1080×2400; hanya tombol `Kembali` transparan ±38 dp di kiri atas; tidak ada header native, panel 300 dp, kartu izin, feed, composer, bubble, atau chip token). Tombol `Kembali` dan Back sistem menelusuri riwayat WebView lalu kembali ke Beranda; dari Cari, Back pertama kembali ke Cari dan Back kedua ke Beranda. Deep link `EXTRA_OPEN_ACCOUNT_ID` saat aplikasi hidup (warm) dan setelah `am force-stop` (cold start) membuka `ChatScreen` akun nyata; cold start menampilkan `MainActivity` dalam ±4,7 dtk di emulator, overlay `Kembali` muncul, Back kembali ke Beranda, tanpa `FATAL EXCEPTION`.
+5. **Menu long-press Beranda** — tahan lama pada baris akun dan lingkaran avatar membuka sheet `AKUN` → `Muse` → `Sematkan`/`Lepas Sematan` (dinamis), `Ubah Nama`, `Hapus Akun` (merah), `Batal`. Pin menampilkan tag `Disematkan` + toast/`Urungkan` (`Muse disematkan ke atas`); Lepas Sematan mengembalikan urutan (`Muse dilepas dari pin`). Dialog Ubah Nama memvalidasi input kosong (`Nama tidak boleh kosong.`), menyimpan nama valid, dan judul notifikasi aktif mengikuti nama baru (L2). Hapus Akun membuka dialog konfirmasi 1 akun (`Hapus Muse?`, `Batal` / `Hapus 1 Akun`) dan dibatalkan via `Batal` sehingga akun nyata tetap utuh; alur konfirmasi + undo 5 dtk tidak dijalankan pada akun nyata tunggal (tercakup tes undo L1). Long-press hanya dipasang di Beranda; `ChatScreen` tidak memasang handler long-press sehingga gestur tetap milik WebView.
+6. **Tampilan & bahasa** — Pengaturan bagian Notifikasi diperiksa dalam EN tema terang (baris `Message Notifications`, `Open Notification Settings` saat izin belum ada) dan ID tema gelap; sheet menu akun & dialog Ubah Nama diperiksa pada `font_scale` 1,3 tanpa teks terpotong/tumpang tindih; `font_scale`, bahasa, dan tema dikembalikan ke 1.0 / Indonesia / gelap.
+7. **Tes JVM** — 417 tes `:app` + 11 tes `:tools:publish` = **428 tes lulus, 0 gagal, 0 error, 0 skip**; `assembleDebug` + `assembleDebugAndroidTest` hijau.
+
+**Belum diverifikasi untuk v1.0.5-dev**
+- Notifikasi pesan masuk nyata end-to-end dari pesan assistant baru yang benar-benar masuk ke akun nyata (baseline senyap, event subscribe, dan unit/instrumented notifier sudah teruji, tetapi tidak ada pesan masuk eksternal selama pengujian); pengetukan notifikasi dari shade sistem (deep link diuji lewat intent `am start` yang setara).
+- Popup nyata (mis. login/tautan `target=_blank`) di layar sesi layar penuh untuk memastikan Back menutup popup lebih dulu (logika `SessionWebController.goBack` tidak diubah; jalur ini belum diulang manual).
+- Hapus akun + `Urungkan` pada akun nyata (hanya lewat tes L1), rename pada akun quick-login nyata, dan uji TalkBack untuk kontrol baru.
+- Tes otomatis Compose UI/ViewModel untuk menu long-press, dialog rename, layar sesi penuh, dan pengaturan notifikasi belum ditulis.
+
 ## Fixture lintas implementasi (`T-PUB-07`)
 
 `tools\publish\src\test\resources\roundtrip\` berisi:
@@ -226,11 +263,12 @@ Fixture deterministik: menandatangani ulang dengan kunci & parameter yang sama m
 
 | Item | Rencana |
 |---|---|
-| `T-SEL-09`, `T-INFO-02`, dan mayoritas `T-UI-*` (ViewModel/screen) | Tes Compose UI L1 (`createComposeRule`) + tes ViewModel dengan `SavedStateHandle`; belum ditulis |
-| `T-INS-01..18` (isolasi cookie/localStorage/IndexedDB, popup, `deleteProfile`, izin situs, file chooser, unduhan, navigasi, `ClearCache` nyata, `ApkInstaller`+FileProvider, keamanan release, rotasi, back, relaunch, `PermissionResponder` end-to-end) | Belum ada `app/src/androidTest`; perlu emulator API 35 + WebView nyata + `MockWebServer`/halaman uji lokal |
+| `T-SEL-09`, `T-INFO-02`, dan mayoritas `T-UI-*` (ViewModel/screen), termasuk kontrol baru v1.0.5-dev (`T-UI-HOME-16..21`, `T-UI-CHAT-01..12`, `T-UI-SET-20..22`) | Tes Compose UI L1 (`createComposeRule`) + tes ViewModel dengan `SavedStateHandle`; belum ditulis. Perilaku baru v1.0.5-dev terverifikasi lewat unit test L0/L1 + `NotifierSmokeTest` L2 + manual emulator |
+| `T-INS-01..18` (isolasi cookie/localStorage/IndexedDB, popup, `deleteProfile`, izin situs, file chooser, unduhan, navigasi, `ClearCache` nyata, `ApkInstaller`+FileProvider, keamanan release, rotasi, back, relaunch, `PermissionResponder` end-to-end) | `app/src/androidTest` sekarang ada tetapi baru berisi `NotifierSmokeTest` (2 lulus) dan `GatewayProbeLiveTest` (probe read-only dengan akun tersimpan); sisa `T-INS-*` masih perlu emulator API 35 + WebView nyata + `MockWebServer`/halaman uji lokal |
 | `T-CACHE-I-01..04` | Instrumented, menyusul bersama `T-INS-12` |
 | `T-PERF-01` (300 akun + 30 grup, `ObserveHome` < 200 ms / re-emisi < 50 ms) | Benchmark Robolectric L1, belum dibuat |
-| L3 dengan akun Muse (Meta) nyata | Perlu login manual pengguna di emulator; lihat `docs/SPIKE-REPORT.md` untuk daftar yang belum terbukti |
+| Notifikasi pesan nyata end-to-end & interaksi sistem | Butuh pesan assistant baru yang benar-benar masuk ke akun `ACTIVE` (di luar kendali read-only), ketukan notifikasi dari shade, dan pengujian OEM/doze; lihat daftar "Belum diverifikasi untuk v1.0.5-dev" di atas |
+| L3 dengan akun Muse (Meta) nyata lainnya | Perlu login manual pengguna di emulator; lihat `docs/SPIKE-REPORT.md` untuk daftar yang belum terbukti |
 
 ## Smoke test manual yang sudah dijalankan (emulator `muse_api35`)
 

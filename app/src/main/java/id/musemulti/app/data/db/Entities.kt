@@ -33,6 +33,8 @@ data class AccountEntity(
     val updatedAt: Long,
     val orderIndex: Int,
     val pinIndex: Int? = null,
+    /** User renamed this account manually; detected identity must never overwrite the name. */
+    val nameLocked: Boolean = false,
 )
 
 object SessionStates {

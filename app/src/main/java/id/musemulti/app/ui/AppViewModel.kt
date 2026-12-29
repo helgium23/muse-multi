@@ -97,6 +97,13 @@ class AppViewModel(val container: AppContainer) : ViewModel() {
         viewModelScope.launch { container.setAutoLockTimeout.invoke(seconds) }
     }
 
+    fun setNotificationsEnabled(value: Boolean) {
+        viewModelScope.launch {
+            container.prefs.setNotificationsEnabled(value)
+            runCatching { container.monitorController.apply(value) }
+        }
+    }
+
     // ------------------------------------------------------------------ updater
     fun checkUpdate() {
         viewModelScope.launch { container.updateManager.check(manual = true) }
@@ -158,10 +165,13 @@ class AppViewModel(val container: AppContainer) : ViewModel() {
     }
 
     fun onAppBackgrounded() {
+        id.musemulti.app.notifications.ForegroundTracker.foreground = false
         container.lockManager.onAppBackgrounded(container.clock.now())
     }
 
     fun onAppForegrounded() {
+        id.musemulti.app.notifications.ForegroundTracker.foreground = true
+        runCatching { container.monitorController.sync() }
         viewModelScope.launch {
             container.lockManager.onAppForegrounded(container.clock.now())
             val st = container.updateManager.state.value

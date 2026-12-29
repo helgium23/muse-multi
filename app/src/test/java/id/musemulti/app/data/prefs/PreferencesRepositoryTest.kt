@@ -343,4 +343,46 @@ class PreferencesRepositoryTest {
             env.close()
         }
     }
+
+    @Test
+    fun `notifications preference defaults off and roundtrips across restart`(): Unit = runBlocking {
+        val env = newEnv()
+        try {
+            assertThat(env.repo.current().notificationsEnabled).isFalse()
+            env.repo.setNotificationsEnabled(true)
+            assertThat(env.repo.current().notificationsEnabled).isTrue()
+            env.restart()
+            assertThat(env.repo.current().notificationsEnabled).isTrue()
+            env.repo.setNotificationsEnabled(false)
+            assertThat(env.repo.current().notificationsEnabled).isFalse()
+        } finally {
+            env.close()
+        }
+    }
+
+    @Test
+    fun `notification cursors roundtrip per account and prune removed accounts`(): Unit = runBlocking {
+        val env = newEnv()
+        try {
+            assertThat(env.repo.notificationCursors()).isEmpty()
+            env.repo.saveNotificationCursors("a1", mapOf("m" to 12L, "s:abc" to 4L))
+            env.repo.saveNotificationCursors("a2", mapOf("m" to 0L))
+            assertThat(env.repo.notificationCursors()).isEqualTo(
+                mapOf("a1" to mapOf("m" to 12L, "s:abc" to 4L), "a2" to mapOf("m" to 0L)),
+            )
+            env.restart()
+            assertThat(env.repo.notificationCursors()["a1"]).isEqualTo(mapOf("m" to 12L, "s:abc" to 4L))
+
+            // Saving an empty map removes that account's cursor row.
+            env.repo.saveNotificationCursors("a2", emptyMap())
+            assertThat(env.repo.notificationCursors().keys).containsExactly("a1")
+
+            env.repo.pruneNotificationCursors(setOf("a1"))
+            assertThat(env.repo.notificationCursors().keys).containsExactly("a1")
+            env.repo.pruneNotificationCursors(setOf("zzz"))
+            assertThat(env.repo.notificationCursors()).isEmpty()
+        } finally {
+            env.close()
+        }
+    }
 }

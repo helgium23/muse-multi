@@ -61,7 +61,9 @@ import androidx.navigation.compose.rememberNavController
 import id.musemulti.app.core.AppResult
 import id.musemulti.app.domain.LoginMode
 import id.musemulti.app.domain.LoginTarget
+import id.musemulti.app.domain.SessionState
 import id.musemulti.app.domain.lock.LockState
+import id.musemulti.app.domain.session
 import id.musemulti.app.ui.chat.ChatScreen
 import id.musemulti.app.ui.components.PillButton
 import id.musemulti.app.ui.components.UndoToastHost
@@ -135,6 +137,30 @@ fun MuseApp(vm: AppViewModel, activity: FragmentActivity) {
             val currentRoute = backStack?.destination?.route
             val showBottomBar = ready && (currentRoute == Routes.HOME || currentRoute == Routes.SETTINGS)
             var showAddSheet by remember { mutableStateOf(false) }
+            val pendingChatAccountId by container.pendingChatAccountId.collectAsStateWithLifecycle()
+
+            // Opens an account's full-screen Muse session; accounts that need a sign-in go through
+            // the existing official login flow instead.
+            fun openAccountById(accountId: String) {
+                scope.launch {
+                    val acc = runCatching { container.db.accountDao().getById(accountId) }.getOrNull() ?: return@launch
+                    val route = if (acc.session() == SessionState.ACTIVE) Routes.chat(accountId) else Routes.login(accountId)
+                    navController.navigate(route) { launchSingleTop = true }
+                }
+            }
+
+            // Notification tap deep link (delivered through MainActivity's intent). The pending id
+            // is cleared only after the lookup/navigation so this effect isn't cancelled mid-flight
+            // by its own state change.
+            LaunchedEffect(ready, pendingChatAccountId) {
+                val id = pendingChatAccountId ?: return@LaunchedEffect
+                if (!ready) return@LaunchedEffect
+                val acc = runCatching { container.db.accountDao().getById(id) }.getOrNull()
+                container.pendingChatAccountId.value = null
+                if (acc == null) return@LaunchedEffect
+                val route = if (acc.session() == SessionState.ACTIVE) Routes.chat(id) else Routes.login(id)
+                navController.navigate(route) { launchSingleTop = true }
+            }
             val biometricAvailable = remember {
                 try {
                     androidx.biometric.BiometricManager.from(context)
@@ -163,7 +189,7 @@ fun MuseApp(vm: AppViewModel, activity: FragmentActivity) {
                         composable(Routes.HOME) {
                             HomeScreen(
                                 HomeCallbacks(
-                                    onOpenAccount = { navController.navigate(Routes.chat(it.id)) },
+                                    onOpenAccount = { openAccountById(it.id) },
                                     onOpenGroup = { navController.navigate(Routes.group(it.id)) },
                                     onAdd = { showAddSheet = true },
                                     onSearch = { navController.navigate(Routes.SEARCH) },
@@ -172,6 +198,7 @@ fun MuseApp(vm: AppViewModel, activity: FragmentActivity) {
                                         navController.navigate(Routes.CREATE_GROUP)
                                     },
                                     onMark = { navController.navigate(Routes.MARK) },
+                                    onToast = { vm.showToast(it) },
                                 ),
                             )
                         }
@@ -185,7 +212,7 @@ fun MuseApp(vm: AppViewModel, activity: FragmentActivity) {
                         composable(Routes.SEARCH) {
                             SearchScreen(
                                 onBack = { navController.popBackStack() },
-                                onOpenAccount = { navController.navigate(Routes.chat(it.id)) },
+                                onOpenAccount = { openAccountById(it.id) },
                                 onOpenGroup = { navController.navigate(Routes.group(it.id)) },
                             )
                         }
@@ -245,7 +272,7 @@ fun MuseApp(vm: AppViewModel, activity: FragmentActivity) {
                             GroupDetailScreen(
                                 groupId = groupId,
                                 onBack = { navController.popBackStack() },
-                                onOpenAccount = { navController.navigate(Routes.chat(it.id)) },
+                                onOpenAccount = { openAccountById(it.id) },
                                 onPickExisting = { gid -> navController.navigate(Routes.pickAccounts("g:$gid")) },
                                 onCreateNew = { gid -> navController.navigate(Routes.createProfile("g:$gid")) },
                                 showToast = { vm.showToast(it) },
@@ -287,9 +314,7 @@ fun MuseApp(vm: AppViewModel, activity: FragmentActivity) {
                             val accountId = entry.arguments?.getString("accountId").orEmpty()
                             ChatScreen(
                                 accountId = accountId,
-                                appVm = vm,
                                 onBack = { navController.popBackStack() },
-                                onOpenLogin = { id -> navController.navigate(Routes.login(id)) },
                             )
                         }
                     }

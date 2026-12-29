@@ -1,5 +1,11 @@
 package id.musemulti.app.ui.settings
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -37,14 +43,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.musemulti.app.core.FileSizeFormatter
 import id.musemulti.app.core.Lang
 import id.musemulti.app.domain.lock.PinResult
+import id.musemulti.app.notifications.NotificationPermission
 import id.musemulti.app.ui.AppViewModel
 import id.musemulti.app.ui.LocalAppContainer
 import id.musemulti.app.ui.MuseStrings
@@ -69,6 +78,7 @@ fun SettingsScreen(vm: AppViewModel, onManage: () -> Unit, onAbout: () -> Unit) 
     val container = LocalAppContainer.current
     val p = LocalMusePalette.current
     val strings = LocalStrings.current
+    val context = LocalContext.current
     val prefs by vm.prefs.collectAsStateWithLifecycle()
     val updateState by vm.updateState.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -78,6 +88,38 @@ fun SettingsScreen(vm: AppViewModel, onManage: () -> Unit, onAbout: () -> Unit) 
     var autoLockSheet by remember { mutableStateOf(false) }
     var pinFlow by remember { mutableStateOf<PinFlow?>(null) }
     var clearingCache by remember { mutableStateOf(false) }
+    var notificationsGranted by remember { mutableStateOf(NotificationPermission.isGranted(context)) }
+    var batteryUnrestricted by remember { mutableStateOf(isIgnoringBatteryOptimizations(context)) }
+
+    LifecycleResumeEffect(Unit) {
+        notificationsGranted = NotificationPermission.isGranted(context)
+        batteryUnrestricted = isIgnoringBatteryOptimizations(context)
+        onPauseOrDispose { }
+    }
+
+    fun toggleNotifications(want: Boolean) {
+        if (!want) {
+            vm.setNotificationsEnabled(false)
+            return
+        }
+        if (NotificationPermission.requiresRuntimeRequest(context)) {
+            val activity = context as? id.musemulti.app.MainActivity
+            if (activity != null) {
+                activity.requestNotificationPermission { granted ->
+                    if (granted) vm.setNotificationsEnabled(true) else vm.showToast(strings.notifPermissionDeniedToast)
+                    notificationsGranted = NotificationPermission.isGranted(context)
+                }
+            } else {
+                vm.showToast(strings.notifPermissionDeniedToast)
+                notificationsGranted = NotificationPermission.isGranted(context)
+            }
+        } else if (!NotificationPermission.isGranted(context)) {
+            openNotificationSettings(context)
+            vm.showToast(strings.notifPermissionDeniedToast)
+        } else {
+            vm.setNotificationsEnabled(true)
+        }
+    }
 
     fun clearCache() {
         if (clearingCache) return
@@ -185,6 +227,41 @@ fun SettingsScreen(vm: AppViewModel, onManage: () -> Unit, onAbout: () -> Unit) 
                 onClick = { autoLockSheet = true },
                 trailing = { Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = p.faint, modifier = Modifier.size(20.dp)) },
             )
+        }
+
+        Spacer(Modifier.height(16.dp))
+        SectionLabel(strings.notifSec, modifier = Modifier.padding(horizontal = 28.dp))
+        Spacer(Modifier.height(8.dp))
+        MuseCard(Modifier.padding(horizontal = 24.dp)) {
+            SettingsRow(
+                title = strings.notifRowTitle,
+                subtitle = strings.notifRowSub,
+                onClick = { toggleNotifications(!prefs.notificationsEnabled) },
+                trailing = {
+                    MuseSwitch(
+                        checked = prefs.notificationsEnabled,
+                        onCheckedChange = { want -> toggleNotifications(want) },
+                    )
+                },
+            )
+            if (!notificationsGranted) {
+                RowDivider()
+                SettingsRow(
+                    title = strings.notifOpenSettings,
+                    subtitle = strings.notifOpenSettingsSub,
+                    onClick = { openNotificationSettings(context) },
+                    trailing = { Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = p.faint, modifier = Modifier.size(20.dp)) },
+                )
+            }
+            if (prefs.notificationsEnabled) {
+                RowDivider()
+                SettingsRow(
+                    title = strings.notifBatteryTitle,
+                    subtitle = if (batteryUnrestricted) strings.notifBatterySubDone else strings.notifBatterySubLimited,
+                    onClick = { openBatteryOptimizationSettings(context) },
+                    trailing = { Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = p.faint, modifier = Modifier.size(20.dp)) },
+                )
+            }
         }
 
         Spacer(Modifier.height(16.dp))
@@ -555,5 +632,32 @@ private fun SettingsLoading() {
     val p = LocalMusePalette.current
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         CircularProgressIndicator(color = p.ink)
+    }
+}
+
+private fun isIgnoringBatteryOptimizations(context: Context): Boolean = try {
+    context.getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(context.packageName) == true
+} catch (_: Exception) {
+    false
+}
+
+private fun openNotificationSettings(context: Context) {
+    runCatching {
+        val intent = if (Build.VERSION.SDK_INT >= 26) {
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        } else {
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+        }
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(intent)
+    }
+}
+
+private fun openBatteryOptimizationSettings(context: Context) {
+    runCatching {
+        val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(intent)
     }
 }

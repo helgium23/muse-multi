@@ -44,6 +44,12 @@ import id.musemulti.app.domain.usecase.SetLanguageUseCase
 import id.musemulti.app.domain.usecase.SetShowCirclesUseCase
 import id.musemulti.app.domain.usecase.TogglePinForSelectionUseCase
 import id.musemulti.app.domain.usecase.UpdateAccountUseCase
+import id.musemulti.app.notifications.AccountGateway
+import id.musemulti.app.notifications.CursorStore
+import id.musemulti.app.notifications.LiveAccountGateway
+import id.musemulti.app.notifications.MonitorController
+import id.musemulti.app.notifications.MuseNotifier
+import id.musemulti.app.notifications.PrefsCursorStore
 import id.musemulti.app.session.InMemoryProfileSessionTracker
 import id.musemulti.app.session.ProfileEngine
 import id.musemulti.app.session.ProfileSessionTracker
@@ -101,6 +107,15 @@ class AppContainer(context: Context) {
     private val _ready = MutableStateFlow(false)
     val ready: StateFlow<Boolean> = _ready
 
+    /** Account id requested by a notification tap; consumed once navigation is ready. */
+    val pendingChatAccountId = MutableStateFlow<String?>(null)
+
+    // ------------------------------------------------------------------ notifications
+    val notifier: MuseNotifier = MuseNotifier(appContext)
+    internal val accountGateway: AccountGateway = LiveAccountGateway()
+    internal val cursorStore: CursorStore = PrefsCursorStore(prefs)
+    val monitorController: MonitorController = MonitorController(appContext, this)
+
     // ------------------------------------------------------------------ use cases
     val beginNewAccount = BeginNewAccountUseCase(db, loginRegistry, clock, ids, gate)
     val beginQuickLogin = BeginQuickLoginUseCase(db, loginRegistry, clock, ids, gate)
@@ -148,6 +163,8 @@ class AppContainer(context: Context) {
                 log.w("AppContainer", "Lock initialize failed: ${e.javaClass.simpleName}")
             }
             _ready.value = true
+            runCatching { monitorController.sync() }
+                .onFailure { log.w("AppContainer", "Monitor sync failed: ${it.javaClass.simpleName}") }
             try {
                 updateManager.onAppStartup()
                 updateManager.onColdStart()
