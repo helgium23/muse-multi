@@ -1,0 +1,394 @@
+[
+ {
+  "key": "H0",
+  "title": "01 Beranda"
+ },
+ {
+  "key": "SHEET_ADD",
+  "title": "02 Tambah Akun"
+ },
+ {
+  "key": "MENU",
+  "title": "03 Menu Akun & Pesan"
+ },
+ {
+  "key": "T0",
+  "title": "04 Tandai 0"
+ },
+ {
+  "key": "TK",
+  "title": "05 Tandai Keluarga"
+ },
+ {
+  "key": "TR",
+  "title": "06 Tandai Riset"
+ },
+ {
+  "key": "T2",
+  "title": "07 Tandai 2 Akun"
+ },
+ {
+  "key": "D1K",
+  "title": "08 Konfirmasi Hapus 1"
+ },
+ {
+  "key": "D1R",
+  "title": "09 Konfirmasi Hapus 1b"
+ },
+ {
+  "key": "D2",
+  "title": "10 Konfirmasi Hapus 2"
+ },
+ {
+  "key": "PG_K",
+  "title": "11 Pindah ke Grup 1"
+ },
+ {
+  "key": "PG_R",
+  "title": "12 Pindah ke Grup 2"
+ },
+ {
+  "key": "PG2",
+  "title": "13 Pindah ke Grup 3"
+ },
+ {
+  "key": "H_DEL_K",
+  "title": "14 Setelah Hapus 1"
+ },
+ {
+  "key": "H_DEL_R",
+  "title": "15 Setelah Hapus 1b"
+ },
+ {
+  "key": "H_DEL2",
+  "title": "16 Setelah Hapus 2"
+ },
+ {
+  "key": "H_PIN_K",
+  "title": "17 Setelah Pin 1"
+ },
+ {
+  "key": "H_PIN_R",
+  "title": "18 Setelah Pin 1b"
+ },
+ {
+  "key": "H_PIN2",
+  "title": "19 Setelah Pin 2"
+ },
+ {
+  "key": "H_MOVE_K",
+  "title": "20 Setelah Pindah 1"
+ },
+ {
+  "key": "H_MOVE_R",
+  "title": "21 Setelah Pindah 1b"
+ },
+ {
+  "key": "H_MOVE2",
+  "title": "22 Setelah Pindah 2"
+ },
+ {
+  "key": "SET",
+  "title": "23 Pengaturan"
+ },
+ {
+  "key": "G0",
+  "title": "24 Halaman Grup"
+ },
+ {
+  "key": "GM_0",
+  "title": "25 Opsi Grup"
+ },
+ {
+  "key": "GD0",
+  "title": "26 Hapus Grup?"
+ },
+ {
+  "key": "H_UNGROUP",
+  "title": "27 Setelah Hapus Grup"
+ },
+ {
+  "key": "TA_G",
+  "title": "28 Tambah Anggota"
+ },
+ {
+  "key": "PA0",
+  "title": "29 Pilih Akun 0"
+ },
+ {
+  "key": "PA_B",
+  "title": "30 Pilih Akun 1"
+ },
+ {
+  "key": "G_B",
+  "title": "31 Tim Studio +Bisnis"
+ },
+ {
+  "key": "H_G_B",
+  "title": "32 Beranda +Bisnis"
+ },
+ {
+  "key": "PF_A",
+  "title": "33 Anggota Baru Video"
+ },
+ {
+  "key": "LOGIN_A",
+  "title": "34 Login Video"
+ },
+ {
+  "key": "G_V",
+  "title": "35 Tim Studio +Video"
+ },
+ {
+  "key": "H_G_V",
+  "title": "36 Beranda +Video"
+ },
+ {
+  "key": "G_K",
+  "title": "37 Tim Studio +Keluarga"
+ },
+ {
+  "key": "G_R",
+  "title": "38 Tim Studio +Riset"
+ },
+ {
+  "key": "G_KR",
+  "title": "39 Tim Studio +2"
+ },
+ {
+  "key": "BG0",
+  "title": "40 Buat Grup"
+ },
+ {
+  "key": "TA_BG",
+  "title": "41 Tambah Anggota (grup baru)"
+ },
+ {
+  "key": "PAB0",
+  "title": "42 Pilih Anggota 0"
+ },
+ {
+  "key": "PAB_K",
+  "title": "43 Pilih Anggota K"
+ },
+ {
+  "key": "PAB_R",
+  "title": "44 Pilih Anggota R"
+ },
+ {
+  "key": "PAB_KR",
+  "title": "45 Pilih Anggota KR"
+ },
+ {
+  "key": "BG_K",
+  "title": "46 Buat Grup (1)"
+ },
+ {
+  "key": "BG_R",
+  "title": "47 Buat Grup (1b)"
+ },
+ {
+  "key": "BG_KR",
+  "title": "48 Buat Grup (2)"
+ },
+ {
+  "key": "PF_BG",
+  "title": "49 Anggota Baru Kreatif"
+ },
+ {
+  "key": "LOGIN_B",
+  "title": "50 Login Kreatif"
+ },
+ {
+  "key": "BG_NEW",
+  "title": "51 Buat Grup (baru)"
+ },
+ {
+  "key": "H_NEW_GK",
+  "title": "52 Grup Tim Keluarga"
+ },
+ {
+  "key": "H_NEW_GR",
+  "title": "53 Grup Tim Riset (1)"
+ },
+ {
+  "key": "H_NEW_GKR",
+  "title": "54 Grup Tim Riset (2)"
+ },
+ {
+  "key": "H_NEW_GKREATIF",
+  "title": "55 Grup Tim Kreatif"
+ },
+ {
+  "key": "G_NEWK",
+  "title": "56 Halaman Tim Keluarga"
+ },
+ {
+  "key": "G_NEWR",
+  "title": "57 Halaman Tim Riset (1)"
+ },
+ {
+  "key": "G_NEWKR",
+  "title": "58 Halaman Tim Riset (2)"
+ },
+ {
+  "key": "G_NEWKREATIF",
+  "title": "59 Halaman Tim Kreatif"
+ },
+ {
+  "key": "PF0",
+  "title": "60 Buat Profil"
+ },
+ {
+  "key": "LOGIN_S",
+  "title": "61 Login Studio"
+ },
+ {
+  "key": "H_NEW_STUDIO",
+  "title": "62 Beranda +Studio"
+ },
+ {
+  "key": "LOGIN",
+  "title": "63 Login Akun Muse"
+ },
+ {
+  "key": "H_NEW_MUSE",
+  "title": "64 Beranda +Muse 7"
+ },
+ {
+  "key": "CHAT_K",
+  "title": "65 Izin & Chat"
+ },
+ {
+  "key": "CHAT_OK",
+  "title": "66 Izin diberikan"
+ },
+ {
+  "key": "CHAT_NO",
+  "title": "67 Izin ditolak"
+ },
+ {
+  "key": "H_OK",
+  "title": "68 Beranda (izin diberikan)"
+ },
+ {
+  "key": "H_NO",
+  "title": "69 Beranda (izin ditolak)"
+ },
+ {
+  "key": "T_P",
+  "title": "70 Tandai Pribadi"
+ },
+ {
+  "key": "D1P",
+  "title": "71 Konfirmasi Hapus Pribadi"
+ },
+ {
+  "key": "H_DEL_P",
+  "title": "72 Setelah Hapus Pribadi"
+ },
+ {
+  "key": "H_UNPIN_P",
+  "title": "73 Setelah Lepas Pin"
+ },
+ {
+  "key": "PG_P",
+  "title": "74 Pindah Pribadi ke Grup"
+ },
+ {
+  "key": "H_MOVE_P",
+  "title": "75 Setelah Pindah Pribadi"
+ },
+ {
+  "key": "G0_P",
+  "title": "76 Tim Studio +Pribadi"
+ },
+ {
+  "key": "LANG",
+  "title": "77 Bahasa"
+ },
+ {
+  "key": "SET_C0",
+  "title": "78 Pengaturan · Lingkaran off"
+ },
+ {
+  "key": "LANG_C0",
+  "title": "79 Bahasa · Lingkaran off"
+ },
+ {
+  "key": "H_C0",
+  "title": "80 Beranda · Lingkaran off"
+ },
+ {
+  "key": "SET_EN",
+  "title": "81 Pengaturan · English"
+ },
+ {
+  "key": "LANG_EN",
+  "title": "82 Bahasa · English"
+ },
+ {
+  "key": "H_EN",
+  "title": "83 Beranda · English"
+ },
+ {
+  "key": "SET_D",
+  "title": "84 Pengaturan · Gelap"
+ },
+ {
+  "key": "LANG_D",
+  "title": "85 Bahasa · Gelap"
+ },
+ {
+  "key": "H_D",
+  "title": "86 Beranda · Gelap"
+ },
+ {
+  "key": "SET_C0_D",
+  "title": "87 Pengaturan · Gelap · Lingkaran off"
+ },
+ {
+  "key": "LANG_C0_D",
+  "title": "88 Bahasa · Gelap · Lingkaran off"
+ },
+ {
+  "key": "H_C0_D",
+  "title": "89 Beranda · Gelap · Lingkaran off"
+ },
+ {
+  "key": "SET_D_EN",
+  "title": "90 Pengaturan · Gelap · English"
+ },
+ {
+  "key": "LANG_D_EN",
+  "title": "91 Bahasa · Gelap · English"
+ },
+ {
+  "key": "H_D_EN",
+  "title": "92 Beranda · Gelap · English"
+ },
+ {
+  "key": "SET_C0_EN",
+  "title": "93 Pengaturan · Lingkaran off · English"
+ },
+ {
+  "key": "LANG_C0_EN",
+  "title": "94 Bahasa · Lingkaran off · English"
+ },
+ {
+  "key": "H_C0_EN",
+  "title": "95 Beranda · Lingkaran off · English"
+ },
+ {
+  "key": "SET_C0_D_EN",
+  "title": "96 Pengaturan · Gelap · English · Lingkaran off"
+ },
+ {
+  "key": "LANG_C0_D_EN",
+  "title": "97 Bahasa · Gelap · English · Lingkaran off"
+ },
+ {
+  "key": "H_C0_D_EN",
+  "title": "98 Beranda · Gelap · English · Lingkaran off"
+ }
+]

@@ -1,0 +1,167 @@
+# Pengujian Muse Multi
+
+Dokumen ini merangkum strategi pengujian dari `PLAN-BACKEND.md` §7, perintah menjalankannya, cakupan
+yang sudah lulus, serta pengujian yang belum diotomatiskan.
+
+## Ringkasan status (29 Des 2026)
+
+| Level | Teknologi | Status |
+|---|---|---|
+| **L0** — JVM murni | JUnit 4 + Truth + `kotlinx-coroutines-test` | Lulus (bagian dari `:app:testDebugUnitTest` dan `:tools:publish:test`) |
+| **L1** — Android di JVM | Robolectric 4.14.1 (`@Config(sdk = [35])`), Room in-memory, DataStore file sementara, Compose UI test Tersedia | Lulus untuk use case/domain/data/session; **tes Compose UI & ViewModel belum ditulis** |
+| **L2** — Instrumented | Emulator API 35 + WebView nyata, `androidTest` | **Belum ada** (`app/src/androidTest` belum dibuat); `T-INS-01..18` dan `T-CACHE-I-01..04` masih manual/tertunda |
+| **L3** — Manual | Emulator `muse_api35` + akun Muse nyata | Smoke test emulator (lihat bawah) lulus; verifikasi dengan akun Meta nyata & update end-to-end belum |
+
+Jumlah tes otomatis: **356 tes `:app` + 11 tes `:tools:publish` = 367 tes, 0 gagal, 0 error, 0 skip**.
+
+```powershell
+# semua tes
+.\gradlew.bat :app:testDebugUnitTest :tools:publish:test --console=plain
+
+# satu kelas / paket (pola --tests)
+.\gradlew.bat :app:testDebugUnitTest --tests "id.musemulti.app.domain.GroupAndActionsTest"
+.\gradlew.bat :app:testDebugUnitTest --tests "id.musemulti.app.update.*"
+.\gradlew.bat :tools:publish:test --tests "id.musemulti.publish.PublisherTest"
+```
+
+Hasil XML: `app\build\test-results\testDebugUnitTest\TEST-*.xml` dan
+`tools\publish\build\test-results\test\TEST-id.musemulti.publish.PublisherTest.xml`. HTML:
+`app\build\reports\tests\testDebugUnitTest\index.html`.
+
+Nama metode tes memuat ID dari `PLAN-BACKEND.md` (mis. `T-UND-13 ...`) agar mudah dicari dan difilter
+dengan `--tests "*T-UND-13*"` / dibaca dari laporan.
+
+## Daftar kelas tes
+
+### `:app` (356 tes)
+
+| Tes | Jumlah | Isi |
+|---|---:|---|
+| `core.TextingTest` (L0) | 30 | `T-VAL-01..16`, `T-I18N-01..12`, monogram, `cleanText`, `Lang`, `FileSizeFormatter`, `TokenFormatter`, `RelativeTimeFormatter` |
+| `data.prefs.PreferencesRepositoryTest` (L1) | 9 | `T-PREF-01..08`, `T-PREF-10` (default, persist, restart, nilai rusak/tidak valid, `Lang`, konkurensi, fallback) |
+| `data.PurgeExecutorTest` (L1) | 13 | `T-PUR-01..13` (cold start, urutan, kegagalan terisolasi + `StartupGate`, retry, undo membatalkan purge, `needsAttention`, serialisasi, `CancelNewAccount`) |
+| `domain.AccountUseCasesTest` (L1) | 23 | `T-ACC-01..21`, `T-ACC-28`, `T-ACC-29`, immutability quick-login |
+| `domain.DomainPureTest` (L0/L1) | 23 | `T-ACC-22..24`, `T-ACC-25`, `T-ACC-27`, `T-GRP-21..24`, `T-SEL-01..08`, `T-SEL-10`, preview/accountRow/permissionSummary, `GroupDraftStore`, `LoginSessionRegistry`, `SessionState.from`, izin paling awal |
+| `domain.GroupAndActionsTest` (L1) | 48 | `T-ACC-30..46`, `T-GRP-01..20`, `T-UND-01..10` (+ rollback nama grup sudah dipakai saat undo) |
+| `domain.RefreshAndObserveTest` (L1) | 14 | `T-EXT-13..17`, `T-ACC-25..27`, `T-GRP-21/22/24`, `ObserveHome` (emisi, filter, `distinctUntilChanged`), `ObserveGroupDetail`, `ObservePickCandidates`, `ObserveChat`, `AppInfoProvider` (`T-INFO-01`) |
+| `domain.lock.PinHasherLockPolicyTest` (L0) | 10 | `T-LOCK-03/04/08/09` + vektor PBKDF2 & `LockPolicy` |
+| `domain.lock.AppLockManagerTest` (L1) | 17 | `T-LOCK-01..14` + `NeedsSetup`, disable membersihkan backgroundedAt |
+| `domain.undo.UndoManagerAndFlowsTest` (L1) | 9 | `T-UND-11..18`: manager baru tanpa offer, undo toggle pin (termasuk `null` & akun hilang), undo pindah, undo buat grup, undo tambah anggota, undo hapus grup, exception `finish`/finalize, balapan timer vs undo di batas TTL, serialisasi `offer`/`undo` konkuren |
+| `domain.usecase.ClearCacheUseCaseTest` (L0) | 8 | `T-CACHE-01..08` (`updates/` tidak disentuh, `clearHttpCache` gagal, file gagal dihapus, double-tap single-flight, thread IO) |
+| `session.ActivityPayloadParserTest` (L0) | 12 | `T-EXT-01..12` |
+| `session.SessionStateDetectorTest` (L0) | 15 | `T-SESS-01..15` |
+| `session.NavigationPolicyTest` (L0) | 21 | `T-NAV-01..20` |
+| `session.PermissionResponderChatTest` (L1) | 18 | `T-PERM-01..11`, `T-CHAT-01..05`, pemetaan error bridge, double-tap chat in-flight |
+| `session.ScriptsAndPollerTest` (L0) | 14 | `JsResults.unwrap`, `T-PERM-09` (bagian skrip), escaping skrip chat, versi/selector `MuseScripts`, `ActivityPoller` (sesi tidak tersedia, ekstraksi+parse+persist, throttle 5 dtk, retry 1500 ms, stale setelah 3 gagal, refresh false) |
+| `testutil.RobolectricSmokeTest` (L1) | 1 | Probe Robolectric SDK 35 + Room in-memory |
+| `update.CrossImplManifestFixtureTest` (L0) | 2 | `T-PUB-07` sisi aplikasi: fixture buatan CLI lolos `ManifestVerifier`; tamper/ kunci lain/di luar allowlist ditolak |
+| `update.Ed25519VerifierTest` (L0) | 3 | `T-UPD-MAN-15` + vektor RFC 8032 1–3 & roundtrip |
+| `update.ManifestVerifierTest` (L0) | 12 | `T-UPD-MAN-01..07`, `T-UPD-MAN-10..14` |
+| `update.NetworkingTest` (L0, MockWebServer) | 23 | `T-UPD-MAN-16..20` + fetcher (redirect, host, ukuran, timeout) & downloader |
+| `update.UpdateManagerTest` (L0) | 23 | `T-UPD-SM-01..21` (+ `T-PREF-09` di dalam `T-UPD-SM-02`: `autoCheckUpdate=false` melewati cek otomatis) |
+| `update.UpdateModelsTest` (L0) | 8 | `T-UPD-MAN-08..11`, `T-UPD-DL-01..03`, `parseVersion`, `VersionPolicy`, `DownloadNaming` |
+
+### `:tools:publish` (11 tes)
+
+| Tes | Jumlah | Isi |
+|---|---:|---|
+| `PublisherTest` (L0) | 11 | `T-PUB-01` (2 tes, keygen API + CLI), `T-PUB-02`, `T-PUB-03` (deterministik), `T-PUB-04` (2 tes), `T-PUB-05`, `T-PUB-06` (2 tes), `T-PUB-07` (fixture lintas implementasi, byte-reproducible, CLI verify), `T-PUB-08` |
+
+## Catatan implementasi tes (L0/L1)
+
+- **Harness L1** — `testutil/L1Harness.kt` (`L1Env`) merakit Room in-memory, DataStore file sementara
+  (`PreferencesRepository.createForFile`), `ActionGate` asli, `UndoManager`, `PurgeExecutor`, jam/ID
+  palsu, dan `FakeProfileEngine` (scriptable: `knownProfiles`, `purgeCalls`, `purgeExceptions`,
+  `purgeOverride`, `ensureOverride`, `clearHttpCache*`). Tes undo memakai
+  `undoScope = backgroundScope` + `advanceTimeBy`/`runCurrent` agar jendela 5 dtk virtual.
+- **DataStore lock** — sebelum membuka ulang file DataStore yang sama dalam satu proses, scope lama
+  harus `cancelAndJoin()` (dipakai di tes restart & helper tamper).
+- **Waktu virtual** — `runTest` memajukan waktu virtual saat body tes menunggu IO nyata. Di
+  `UpdateManagerTest`, poling `awaitState` memakai `testScheduler.runCurrent()` + `Thread.sleep(1)` dan
+  tidak melakukan suspensi IO nyata selama timer virtual aktif (mis. jendela `UpToDate` 2 dtk) agar
+  timer tidak terpicu lebih awal. `ManualDispatcher` lokal dipakai untuk menguji IO yang dikendalikan
+  manual (coroutines-test menolak dua `TestCoroutineScheduler` berbeda dalam satu tes).
+- **Room + Flow** — invalidasi multi-tabel dapat memancarkan model antara (transien) sebelum semua
+  flow tabel menyatu; tes `ObserveHome`/`ObserveGroupDetail` menunggu model yang stabil (bukan asumsi
+  emisi pertama) dan memverifikasi `distinctUntilChanged` tetap menahan emisi identik.
+- **File gagal dihapus** — `T-CACHE-06` memakai subclass `File` yang mengembalikan `false` untuk
+  `delete()` anak tertentu; `T-CACHE-07` membuktikan single-flight (`ClearCacheUseCase` memakai Mutex +
+  `inFlight: CompletableDeferred`).
+- **Debug coroutine** — nama thread dapat berakhiran ` @coroutine#N`; tes `T-CACHE-08` memakai
+  `startsWith("cache-io-test")`.
+- **Bug produksi yang ditemukan & diperbaiki saat menulis tes** (tercakup regresi):
+  - `FileSizeFormatter.format` nilai negatif → `"0 B"`.
+  - `Ed25519Verifier`: tidak lagi menolak pesan kosong (hanya mensyaratkan tanda tangan 64 byte dan kunci
+    publik tidak kosong).
+  - `PinHasher.verify`: menolak hash yang bukan 32 byte (hash terpotong tidak lolos).
+  - `JsResults.unwrap`: parsing literal JSON ketat (`undefined`/sampah → `null`).
+  - `ClearCacheUseCase`: single-flight untuk dua panggilan bersamaan.
+  - `SessionWebController`: `LayoutParams(MATCH_PARENT, MATCH_PARENT)` pada WebView + menunda `load()`
+    sampai ukuran > 0 (memperbaiki halaman muse.ai kosong di emulator).
+
+## Fixture lintas implementasi (`T-PUB-07`)
+
+`tools\publish\src\test\resources\roundtrip\` berisi:
+
+| Berkas | Keterangan |
+|---|---|
+| `fixture_private_key.pk8` | Kunci uji sekali pakai (base64 PKCS#8 Ed25519). **Bukan kunci rilis**; hanya untuk membuktikan envelope deterministik |
+| `public.key` | SPKI base64 publik yang cocok |
+| `sample.apk` | APK sintetis 4096 byte: `byte[i] = (i * 31 + 7) % 256` |
+| `update.json` | Envelope `schema=1`, `versionCode=2`, `versionName=1.1.0`, `apkUrl` GitHub contoh, 2 changelog, `publishedAt=2026-12-29T10:00:00Z` |
+| `README.txt` | Perintah pembuatan fixture |
+
+Salinan `public.key`, `sample.apk`, `update.json` ada di `app\src\test\resources\roundtrip\` untuk
+`CrossImplManifestFixtureTest` (sisi aplikasi memverifikasi dengan `ManifestVerifier` + BouncyCastle).
+Kunci privat sengaja tidak disalin ke resource aplikasi.
+
+Regenerasi fixture (set `JAVA_HOME` ke JDK 21):
+
+```powershell
+.\gradlew.bat :tools:publish:installDist
+$bin = "tools\publish\build\install\publish\bin\publish.bat"
+$dir = "tools\publish\src\test\resources\roundtrip"
+# buat ulang sample.apk (4096 byte) lalu:
+& $bin keygen --out "$dir\fixture_private_key.pk8" --pub "$dir\public.key"
+& $bin sign --apk "$dir\sample.apk" --version-code 2 --version-name 1.1.0 `
+  --apk-url "https://github.com/example/muse-multi/releases/download/v1.1.0/app-release.apk" `
+  --min-supported 1 --changelog "Perbaikan login popup Meta" --changelog "Stabilisasi unduhan" `
+  --published-at "2026-12-29T10:00:00Z" --key "$dir\fixture_private_key.pk8" --out "$dir\update.json"
+& $bin verify --manifest "$dir\update.json" --apk "$dir\sample.apk" --pub "$dir\public.key"
+Copy-Item "$dir\public.key","$dir\sample.apk","$dir\update.json" "app\src\test\resources\roundtrip" -Force
+```
+
+Fixture deterministik: menandatangani ulang dengan kunci & parameter yang sama menghasilkan
+`update.json` identik byte-per-byte (diuji di `PublisherTest`).
+
+## Yang belum diotomatiskan
+
+| Item | Rencana |
+|---|---|
+| `T-SEL-09`, `T-INFO-02`, dan mayoritas `T-UI-*` (ViewModel/screen) | Tes Compose UI L1 (`createComposeRule`) + tes ViewModel dengan `SavedStateHandle`; belum ditulis |
+| `T-INS-01..18` (isolasi cookie/localStorage/IndexedDB, popup, `deleteProfile`, izin situs, file chooser, unduhan, navigasi, `ClearCache` nyata, `ApkInstaller`+FileProvider, keamanan release, rotasi, back, relaunch, `PermissionResponder` end-to-end) | Belum ada `app/src/androidTest`; perlu emulator API 35 + WebView nyata + `MockWebServer`/halaman uji lokal |
+| `T-CACHE-I-01..04` | Instrumented, menyusul bersama `T-INS-12` |
+| `T-PERF-01` (300 akun + 30 grup, `ObserveHome` < 200 ms / re-emisi < 50 ms) | Benchmark Robolectric L1, belum dibuat |
+| L3 dengan akun Muse (Meta) nyata | Perlu login manual pengguna di emulator; lihat `docs/SPIKE-REPORT.md` untuk daftar yang belum terbukti |
+
+## Smoke test manual yang sudah dijalankan (emulator `muse_api35`)
+
+Build debug, bahasa Inggris, tema gelap; data disimpan di emulator (bukan tes otomatis):
+
+- Login lewat halaman `https://muse.ai/` pada WebView profil `Default`; quick-login "Muse" muncul di
+  Beranda; chip token, baris akun, badge "New", dan Undo berfungsi.
+- Pengaturan: kartu update + toast (manifest masih kosong), ganti tema gelap, sheet bahasa, aktifkan
+  App Lock (PIN `123456`), auto-lock, kunci saat aplikasi ke background lalu kembali, buka kunci,
+  nonaktifkan dengan PIN.
+- Bersihkan cache menampilkan ukuran (mis. `19 MB`) tanpa menghapus sesi; Tentang; sheet Tambah Akun;
+  Panduan Login; buat grup "Research Team" berisi "Studio"; detail grup; Cari; layar Tandai (pin,
+  hapus, undo, konfirmasi); panel Chat memuat muse.ai; direktori profil terisolasi `Default`,
+  `Profile 1..3` di penyimpanan aplikasi.
+- Setelah perbaikan produksi terakhir (single-flight cache, `PinHasher.verify`, `JsResults.unwrap`,
+  `Ed25519Verifier`, `FileSizeFormatter`), build debug di-install ulang dan diluncurkan: Beranda
+  (`My Muse`, `Research Team`, `Muse`) tampil normal tanpa crash.
+
+**Belum diverifikasi dengan akun nyata / end-to-end:** login Meta sungguhan (popup/SSO), selector DOM
+`muse.ai` saat ini (deteksi login, ekstraksi aktivitas, kartu izin, tombol Izinkan/Tolak, composer chat),
+file chooser, dialog izin kamera/mikrofon, unduhan situs, update APK lengkap dari manifest tersimpan
+sampai pemasangan, purge profil setelah proses dimatikan, dan rotasi layar sesi.

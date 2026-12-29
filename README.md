@@ -1,0 +1,179 @@
+# Muse Multi
+
+Aplikasi Android untuk mengelola beberapa akun [Muse](https://muse.ai/) dari satu aplikasi. Setiap akun
+memiliki profil WebView sendiri (cookie, localStorage, IndexedDB, cache terisolasi), login dilakukan di
+situs resmi `muse.ai` (aplikasi tidak pernah menyimpan kata sandi), dan pembaruan APK berjalan online
+dengan manifest bertanda tangan Ed25519.
+
+- **Application ID:** `id.musemulti.app`
+- **Versi awal:** `1.0.0` (`versionCode 1`)
+- **Android:** minSdk 26, compileSdk/targetSdk 35
+- **Bahasa UI:** Indonesia dan Inggris (berganti langsung di Pengaturan)
+- **Spesifikasi lengkap:** [`PLAN-BACKEND.md`](PLAN-BACKEND.md) (§0–§10) dan [`PLAN.md`](PLAN.md)
+
+## Fitur
+
+- **Multi akun & profil terisolasi** — `ProfileStore` / `WebViewCompat.setProfile` (AndroidX WebKit
+  `MULTI_PROFILE`), tiap akun punya nama profil tetap `muse_<accountId>`. Jika WebView perangkat tidak
+  mendukung multi-profil, aplikasi menampilkan layar "Perbarui Android System WebView".
+- **Login di situs resmi** — WebView membuka `https://muse.ai/`; tidak ada form kata sandi buatan
+  aplikasi, tidak ada `addJavascriptInterface`, tidak ada pembacaan kredensial. Login sekali per akun;
+  sesi berikutnya memakai cookie profil tersebut.
+- **Beranda** — daftar akun dan grup, chip token, lingkaran status, badge belum dibaca, pratinjau
+  (izin tertunda → pesan belum dibaca → aktivitas terakhir), pencarian, mode Tandai (pilih banyak akun
+  untuk pin/pindah/hapus).
+- **Grup** — buat grup, tambah/keluarkan anggota, hapus grup; anggota tetap punya urutan dan pin sendiri.
+- **Undo global 5 detik** — satu slot undo untuk aksi hapus akun, pin/unpin, pindah akun, buat grup,
+  tambah anggota, dan hapus grup; aksi dipanggil lewat `ActionGate` agar konsisten.
+- **Izin tertunda & obrolan** — kartu izin Muse dapat dijawab Izinkan/Tolak dari aplikasi (skrip halaman
+  yang dibatasi selector + validasi id), panel obrolan memuat `muse.ai` dengan mode `INJECT`.
+- **Pengaturan** — tampilkan lingkaran, tema gelap, bahasa Indonesia/English, cek pembaruan otomatis
+  (maks. 1×/24 jam), bersihkan cache (tanpa menyentuh cookie/sesi dan APK di `cacheDir/updates/`),
+  ganti nama akun, Kunci Aplikasi (PIN 6 digit + biometrik opsional, timeout {0, 60, 300, 900} detik).
+- **Pembaruan online** — manifest `update.json` bertanda tangan Ed25519; unduh APK, verifikasi SHA-256
+  dan ukuran, lalu pasang lewat FileProvider (`ACTION_VIEW`). Mendukung update wajib, changelog, dan
+  batas `minSupportedVersionCode`.
+- **Layar lain** — Cari, Tentang, Panduan Login, progres/kesalahan pembaruan, dan kartu update wajib.
+
+## Prasyarat build
+
+- **JDK 21** (dipakai toolchain `:tools:publish`; aplikasi menargetkan bytecode 17). Set `JAVA_HOME`,
+  mis. `C:\Users\helgi\.jdks\jbr-21.0.11`.
+- **Android SDK** dengan `platforms;android-35` dan `build-tools` (AGP 8.7.3). Path SDK ada di
+  `local.properties` (tidak di-commit).
+- **Gradle wrapper 8.9** sudah disertakan (`gradlew.bat` / `gradlew`), tidak perlu instal Gradle manual.
+- **Emulator/HP** Android 26+; target pengujian: AVD `muse_api35` (API 35, x86_64) dengan Android
+  System WebView yang mendukung `MULTI_PROFILE`.
+
+## Build & jalankan
+
+```powershell
+# Debug APK (dipakai untuk pengujian emulator/HP)
+.\gradlew.bat :app:assembleDebug
+# hasil: app\build\outputs\apk\debug\app-debug.apk
+
+# Install ke emulator/HP yang terhubung
+adb install -r app\build\outputs\apk\debug\app-debug.apk
+
+# Release APK (unsigned sampai signing keystore dikonfigurasi - lihat docs/RELEASE.md)
+.\gradlew.bat :app:assembleRelease
+# hasil: app\build\outputs\apk\release\app-release-unsigned.apk (~4,8 MB, R8 + shrink resources)
+```
+
+Debug build mengaktifkan `TEST_HOSTS_ENABLED=true` (hanya untuk host loopback/`10.0.2.2` pada
+MockWebServer staging). Release build mematikan flag tersebut.
+
+## Menjalankan tes
+
+```powershell
+# Semua tes JVM (L0 + L1 Robolectric) untuk app dan tool publish
+.\gradlew.bat :app:testDebugUnitTest :tools:publish:test --console=plain
+
+# Satu kelas / satu pola
+.\gradlew.bat :app:testDebugUnitTest --tests "id.musemulti.app.domain.*"
+.\gradlew.bat :tools:publish:test --tests "id.musemulti.publish.PublisherTest"
+```
+
+Status terakhir: **356 tes `:app` + 11 tes `:tools:publish` lulus, 0 gagal**. Rincian per kelas,
+pemetaan ID tes ke `PLAN-BACKEND.md`, batasan, dan rencana L2/L3 ada di [`docs/TESTING.md`](docs/TESTING.md).
+
+Belum ada `androidTest` (L2 instrumented) maupun tes Compose UI otomatis; pengujian emulator saat ini
+dilakukan manual (lihat `docs/TESTING.md` dan `docs/SPIKE-REPORT.md`).
+
+## Struktur proyek
+
+```
+app/                         Aplikasi Android (Kotlin, Jetpack Compose, Room, DataStore)
+  src/main/java/id/musemulti/app/
+    core/                    AppResult/AppError, UiText, format teks & waktu, platform
+    data/                    ActionGate, PurgeExecutor, Room (AppDatabase/Daos/Entities), DataStore
+    domain/                  Model, use case akun/grup/pengaturan, undo, kunci aplikasi
+    session/                 WebViewProfileEngine, SessionWebController, bridge izin/chat, skrip, parser
+    update/                  Ed25519, ManifestVerifier, fetcher/downloader, ApkInstaller, UpdateManager
+    ui/                      Compose: home, settings, search, mark, group, login, chat, lock, misc
+    AppContainer.kt          Manual DI (app-scoped)
+  src/test/                  Tes L0 JVM + L1 Robolectric (lihat docs/TESTING.md)
+  schemas/                   Skema Room hasil ekspor KSP
+tools/publish/               CLI rilis (Kotlin/JVM): keygen, sign, verify manifest Ed25519
+design/                      Sumber desain v1.2 (FigCraft) + prototipe HTML (simulasi, bukan app)
+docs/                        TESTING.md, RELEASE.md, SPIKE-REPORT.md, screens/ (tangkapan layar smoke)
+PLAN.md, PLAN-BACKEND.md     Spesifikasi desain & backend (sumber kebenaran)
+```
+
+## Arsitektur singkat
+
+- **Manual DI** — `AppContainer` membuat seluruh dependensi sekali per proses. `MuseMultiApp` memanggil
+  `runStartup()`: `PurgeExecutor.onColdStart()` (dijaga `StartupGate`) → `AppLockManager.initialize()` →
+  `ready` → `UpdateManager.onAppStartup()` + `onColdStart()`. Layar sesi menunggu `StartupGate` sebelum
+  menyentuh profil WebView.
+- **Penyimpanan** — Room (`accounts`, `groups`, `group_members`, `pending_permissions`, `pending_purges`)
+  untuk data akun/grup/izin; DataStore Preferences untuk preferensi, lock, dan status update. Data
+  sensitif (kredensial) tidak pernah disimpan aplikasi; cookie/sesi tinggal di profil WebView.
+- **Konsistensi** — semua aksi yang mengubah urutan/pin/grup lewat `ActionGate` (Mutex). `UndoManager`
+  menyimpan satu `UndoOffer` (TTL 5.000 ms) berisi snapshot + `undoAction` + `finish`.
+- **Sesi & WebView** — `ProfileEngine` abstrak dengan implementasi `WebViewProfileEngine`
+  (`ProfileStore`, `MULTI_PROFILE`, `DELETE_BROWSING_DATA`) dan fake untuk tes. `SessionWebController`
+  mengatur WebView utama + popup, kebijakan navigasi (`NavigationPolicy`), UA Chrome mobile (tanpa `; wv`),
+  izin situs, file chooser, dan penerusan unduhan situs ke browser eksternal. `SessionStateDetector`
+  (state machine login) dan `ActivityPoller` mengekstrak aktivitas lewat skrip versi
+  (`MuseSelectors.VERSION`).
+- **Pembersihan** — `PurgeExecutor` menghapus profil lewat `ProfileStore.deleteProfile`; profil yang masih
+  terpakai di proses ini ditahan di `pending_purges` dan dicoba lagi saat cold start berikutnya.
+- **Updater** — `ManifestFetcher` (HTTPS saja, host allowlist, redirect manual maks. 3, batas 24 KB) →
+  `ManifestVerifier` (envelope `schema/payload/signature`, Ed25519 BouncyCastle, validasi field, URL APK,
+  hash) → `ApkDownloader` (`.part` → rename) → verifikasi SHA-256 + ukuran → `ApkInstaller` via
+  FileProvider. Status FSM ada di `UpdateManager` (`Idle/Checking/Available/Downloading/Verifying/
+  ReadyToInstall/AwaitingInstallPermission/Installing/UpToDate/Failed`).
+- **Tool rilis** — `:tools:publish` (`Publisher` + `Main.kt`) berbagi format envelope yang sama dengan
+  verifier di aplikasi; tes `T-PUB-07` membuktikan envelope buatan CLI lolos `ManifestVerifier` aplikasi.
+
+## Pembaruan & rilis
+
+Ringkasan alur (detail di [`docs/RELEASE.md`](docs/RELEASE.md)):
+
+1. Buat sekali pasangan kunci update: `publish keygen --out private.key --pub public.key` (kunci privat
+   tidak pernah masuk repo). Tempel kunci publik ke `BuildConfig.UPDATE_PUBLIC_KEY`.
+2. Isi `UPDATE_MANIFEST_URL` dan (opsional) `UPDATE_ALLOWED_HOSTS` di `app/build.gradle.kts`, naikkan
+   `versionCode`/`versionName`, build APK release yang sudah ditandatangani.
+3. Tanda tangani manifest: `publish sign --apk app-release.apk --version-code N --version-name X.Y.Z
+   --apk-url https://github.com/<owner>/<repo>/releases/download/vX.Y.Z/app-release.apk --min-supported M
+   --changelog "..." --key private.key --out update.json`.
+4. Unggah APK + `update.json` ke GitHub Releases (repo publik); `update.json` juga boleh di-host di
+   `raw.githubusercontent.com` pada branch utama.
+
+Saat ini `UPDATE_MANIFEST_URL` dan `UPDATE_PUBLIC_KEY` masih kosong (placeholder) sehingga cek update
+manual akan menghasilkan pesan kesalahan yang ramah (`URL_NOT_ALLOWED`) sampai konfigurasi rilis diisi.
+`TEST_HOSTS_ENABLED` hanya `true` di build debug.
+
+## Keamanan & privasi
+
+- Tidak menyimpan kata sandi Muse; login sepenuhnya di WebView `muse.ai`.
+- Tidak ada `addJavascriptInterface`; interaksi halaman memakai `evaluateJavascript` dengan skrip yang
+  meng-escape parameter (`CSS.escape`, JSON encoding) dan memvalidasi id.
+- `usesCleartextTraffic=false`, network security config hanya trust anchor sistem, `allowBackup=false`,
+  aturan ekstraksi data meng-exclude semua domain.
+- PIN App Lock di-hash PBKDF2-HMAC-SHA256 (120.000 iterasi, salt 16 byte, 256-bit) dan disimpan di
+  DataStore; lockout 30 detik setelah 5 percobaan salah. Kata sandi/ PIN tidak pernah dilog.
+- Log (`SafeLog`) hanya aktif di build debug dan tidak memuat data sensitif.
+- Kunci privat update dan keystore rilis tidak di-commit (lihat `.gitignore`).
+
+## Status implementasi
+
+| Tahap | Status |
+|---|---|
+| B0 Spyke & persiapan emulator | Selesai untuk emulator (`muse_api35`, WebView 124.0.6367.219, `MULTI_PROFILE` didukung); verifikasi DOM nyata belum (lihat `docs/SPIKE-REPORT.md`) |
+| B1–B5 | Selesai: scaffold, backend, engine sesi, updater, UI lengkap; build & smoke test emulator lulus |
+| B6 Tes L0/L1 + tool publish | Selesai: 367 tes lulus; L2 instrumented, tes Compose UI, `T-PERF-01` belum |
+| B7 Rilis | Belum: keystore rilis, repo GitHub, URL & kunci publik update, staging end-to-end, checklist M1–M24 dengan akun Muse nyata |
+
+Catatan: repositori ini belum diinisialisasi sebagai repo git (tidak ada commit).
+
+## Dokumentasi
+
+- [`PLAN-BACKEND.md`](PLAN-BACKEND.md) — arsitektur, skema DB, kontrak use case, matriks tes, milestone.
+- [`PLAN.md`](PLAN.md) — rencana produk & desain.
+- [`design/README.md`](design/README.md) — spesifikasi desain v1.2 (FigCraft) dan prototipe.
+- [`docs/TESTING.md`](docs/TESTING.md) — strategi & status pengujian, pemetaan ID, fixture, batasan.
+- [`docs/RELEASE.md`](docs/RELEASE.md) — signing, kunci update, CLI publish, GitHub Releases, rollback.
+- [`docs/SPIKE-REPORT.md`](docs/SPIKE-REPORT.md) — hasil B0, keputusan teknis, temuan smoke test, risiko.
+- `docs/screens/` — tangkapan layar manual dari emulator saat smoke test (ID/EN, tema terang/gelap).
