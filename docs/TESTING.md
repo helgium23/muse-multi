@@ -10,7 +10,7 @@ yang sudah lulus, serta pengujian yang belum diotomatiskan.
 | **L0** — JVM murni | JUnit 4 + Truth + `kotlinx-coroutines-test` | Lulus (bagian dari `:app:testDebugUnitTest` dan `:tools:publish:test`) |
 | **L1** — Android di JVM | Robolectric 4.14.1 (`@Config(sdk = [35])`), Room in-memory, DataStore file sementara, Compose UI test Tersedia | Lulus untuk use case/domain/data/session; **tes Compose UI & ViewModel belum ditulis** |
 | **L2** — Instrumented | Emulator API 35 + WebView nyata, `androidTest` | **Belum ada** (`app/src/androidTest` belum dibuat); `T-INS-01..18` dan `T-CACHE-I-01..04` masih manual/tertunda |
-| **L3** — Manual | Emulator `muse_api35` + akun Muse nyata | Smoke test emulator (lihat bawah) lulus; verifikasi dengan akun Meta nyata & update end-to-end belum |
+| **L3** — Manual | Emulator `muse_api35` + akun Muse nyata | Smoke test emulator lulus; update online nyata v1.0.0 → v1.0.1 via GitHub Releases lulus di emulator (29 Des 2026); verifikasi dengan akun Meta nyata belum |
 
 Jumlah tes otomatis: **356 tes `:app` + 11 tes `:tools:publish` = 367 tes, 0 gagal, 0 error, 0 skip**.
 
@@ -161,7 +161,29 @@ Build debug, bahasa Inggris, tema gelap; data disimpan di emulator (bukan tes ot
   `Ed25519Verifier`, `FileSizeFormatter`), build debug di-install ulang dan diluncurkan: Beranda
   (`My Muse`, `Research Team`, `Muse`) tampil normal tanpa crash.
 
+### Update online end-to-end (29 Des 2026, build release bertanda tangan, `muse_api35`)
+
+Skenario nyata memakai GitHub Releases `helgium23/muse-multi` (repo publik) dengan manifest
+`releases/latest/download/update.json` dan kunci Ed25519 produksi (folder `kunci/`):
+
+1. Debug app di-uninstall (data uji smoke sebelumnya terhapus), lalu APK rilis **v1.0.0 (versionCode 1)**
+   dipasang via `adb install`. Peluncuran pertama: Beranda kosong default (bahasa Indonesia).
+2. Cold start menjalankan cek otomatis (`UpdateManager.onColdStart`) → `ManifestFetcher` mengambil
+   `update.json` v1.0.1 dari GitHub (redirect ke `release-assets.githubusercontent.com`) → verifikasi
+   Ed25519 + SHA-256 berhasil (build R8/minified).
+3. **Pengaturan** menampilkan kartu "PEMBARUAN ONLINE — Versi 1.0.1 tersedia — Pipeline rilis otomatis
+   dan verifikasi update daring · 4,6 MB" dengan tombol **Unduh** / **Nanti**.
+4. Tap **Unduh** → status "Siap dipasang · 4,6 MB" (unduhan + verifikasi ukuran/SHA-256 selesai) dan
+   tombol **Buka Izin** (izin `REQUEST_INSTALL_PACKAGES` belum ada).
+5. Tap **Buka Izin** → Settings `Install unknown apps` untuk Muse Multi → aktifkan
+   **Allow from this source** → Back → app otomatis memanggil `onInstallPermissionResult()` → installer
+   sistem menampilkan "Do you want to update this app?" → **Update**.
+6. `dumpsys package id.musemulti.app` menunjukkan `versionCode=2`, `versionName=1.0.1`; aplikasi v1.0.1
+   terbuka normal (Beranda "Muse Saya") tanpa crash (logcat & crash buffer bersih).
+
+Catatan: emulator kini berisi APK rilis v1.0.1 (bukan debug) dengan data aplikasi baru.
+
 **Belum diverifikasi dengan akun nyata / end-to-end:** login Meta sungguhan (popup/SSO), selector DOM
 `muse.ai` saat ini (deteksi login, ekstraksi aktivitas, kartu izin, tombol Izinkan/Tolak, composer chat),
-file chooser, dialog izin kamera/mikrofon, unduhan situs, update APK lengkap dari manifest tersimpan
-sampai pemasangan, purge profil setelah proses dimatikan, dan rotasi layar sesi.
+file chooser, dialog izin kamera/mikrofon, unduhan situs, purge profil setelah proses dimatikan, dan
+rotasi layar sesi.

@@ -142,6 +142,11 @@ Repo publik: **https://github.com/helgium23/muse-multi**. Aplikasi terpasang men
 `https://github.com/helgium23/muse-multi/releases/latest/download/update.json`; APK diunduh dari
 `https://github.com/helgium23/muse-multi/releases/download/v<versi>/app-release.apk`.
 
+Status 29 Des 2026: rilis **v1.0.0** (baseline, versionCode 1) dan **v1.0.1** (versionCode 2, dibuat
+dengan `scripts/release.ps1`) sudah terbit. Update online v1.0.0 → v1.0.1 sudah diverifikasi end-to-end
+di emulator `muse_api35` (cek otomatis, unduh, verifikasi SHA-256, izin pemasangan, pasang) — detail di
+`docs/TESTING.md`.
+
 ### 5.1 Rilis cepat dengan `scripts/release.ps1`
 
 Satu perintah untuk seluruh pipeline rilis (butuh: working tree bersih, `gh` CLI sudah login dengan

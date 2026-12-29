@@ -73,9 +73,11 @@ otomatis tanpa kredensial:
    diuji di halaman nyata; fallback = buka sesi / chat gagal `UNSUPPORTED`.
 6. **Izin situs & file chooser** — dialog runtime kamera/mikrofon (`onPermissionRequest`), pemilih
    berkas (`onShowFileChooser`), dan unduhan situs belum diuji dengan situs nyata.
-7. **Update end-to-end** — manifest ditandatangani CLI sudah diverifikasi lintas implementasi di tes
-   (`T-PUB-07`), tetapi unduh APK + verifikasi + `ACTION_INSTALL` + izin "pasang aplikasi tak dikenal"
-   dari GitHub Releases belum diuji pada perangkat.
+7. **Update end-to-end** — **sudah terverifikasi 29 Des 2026** untuk jalur GitHub Releases: APK rilis
+   v1.0.0 (versionCode 1) di emulator `muse_api35` mendeteksi v1.0.1 lewat cek otomatis saat cold start,
+   mengunduh + memverifikasi SHA-256, melewati izin "Allow from this source", dan terpasang menjadi
+   versionCode 2 / versionName 1.0.1 (lihat `docs/TESTING.md`). Belum diuji: OEM fisik, rollback manifest,
+   dan update wajib (`--mandatory`/`--min-supported`) pada perangkat.
 8. **`deleteProfile` setelah proses mati** — perilaku `ProfileStore.deleteProfile` terhadap profil yang
    pernah dipakai di proses yang sama ditangani lewat `pending_purges` + retry cold start (diuji di L1
    dengan fake engine), belum diverifikasi dengan WebView nyata (rencana `T-INS-05`).
@@ -100,7 +102,8 @@ otomatis tanpa kredensial:
   Tentang, Panduan Login, sheet Tambah Akun, panel Chat, layar detail grup. Tangkapan layar ada di
   `docs/screens/`.
 - **Belum diverifikasi saat smoke test**: login dengan akun Meta nyata, alur izin/chat terhadap halaman
-  Muse nyata, update end-to-end, dan restart proses setelah login.
+  Muse nyata, dan restart proses setelah login. (Update online end-to-end kemudian diverifikasi terpisah
+  pada 29 Des 2026 dengan build release — lihat bagian 4 nomor 7.)
 
 ## 6. Rekomendasi langkah berikutnya
 
