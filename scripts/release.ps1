@@ -56,9 +56,19 @@ function Step([string]$Message) {
 
 function Invoke-Native {
     param([string]$Exe, [string[]]$ArgList)
-    & $Exe @ArgList
-    if ($LASTEXITCODE -ne 0) {
-        throw "Command failed (exit $LASTEXITCODE): $Exe $($ArgList -join ' ')"
+    # Windows PowerShell 5.1 turns native stderr (e.g. harmless git CRLF warnings,
+    # gh progress) into terminating errors when $ErrorActionPreference is Stop.
+    # Run native tools with Continue and decide success solely from the exit code.
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        & $Exe @ArgList
+        $exitCode = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $prev
+    }
+    if ($exitCode -ne 0) {
+        throw "Command failed (exit $exitCode): $Exe $($ArgList -join ' ')"
     }
 }
 
@@ -282,7 +292,10 @@ try {
     Write-Host "Remember to back up kunci/ (keystore + update keys) offline." -ForegroundColor Yellow
 } catch {
     if (-not $committed) {
-        & git checkout -- app/build.gradle.kts 2>$null | Out-Null
+        $ErrorActionPreference = "Continue"
+        & git reset -q HEAD -- app/build.gradle.kts 2>$null | Out-Null
+        & git checkout HEAD -- app/build.gradle.kts 2>$null | Out-Null
+        $ErrorActionPreference = "Stop"
         Write-Host "Rolled back app/build.gradle.kts" -ForegroundColor Yellow
     }
     Fail $_.Exception.Message
