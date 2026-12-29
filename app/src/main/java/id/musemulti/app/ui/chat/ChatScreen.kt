@@ -81,6 +81,7 @@ import id.musemulti.app.session.PermissionResponder
 import id.musemulti.app.session.RespondError
 import id.musemulti.app.session.RespondResult
 import id.musemulti.app.session.SessionWebController
+import id.musemulti.app.session.UsagePoller
 import id.musemulti.app.ui.AppViewModel
 import id.musemulti.app.ui.LocalAppContainer
 import id.musemulti.app.ui.components.AccountAvatar
@@ -148,11 +149,31 @@ fun ChatScreen(
         )
     }
     val stale by poller.stale.collectAsStateWithLifecycle()
+    // Token balance ("sisa token") from Muse's subscription endpoint: polled alongside activity
+    // while the inline session is expanded and refreshed right after chat/permission actions.
+    val usagePoller = remember(accountId) {
+        UsagePoller(
+            accountId = accountId,
+            bridge = container.sessionBridge,
+            refresh = { id, snapshot, fetchedAt ->
+                container.refreshUsage.invoke(id, snapshot, fetchedAt) is AppResult.Success
+            },
+            clock = container.clock,
+            actionId = { container.usageActionIdStore.current() },
+            onActionId = { container.usageActionIdStore.update(it) },
+            log = container.log,
+        )
+    }
+    suspend fun refreshAll(force: Boolean): Boolean {
+        val activity = poller.refresh(force = force) is AppResult.Success
+        usagePoller.refresh(force = force)
+        return activity
+    }
     val responder = remember(accountId) {
         PermissionResponder(
             db = container.db,
             bridge = container.sessionBridge,
-            refresh = { poller.refresh(force = true) is AppResult.Success },
+            refresh = { refreshAll(true) },
             timeoutMs = 5_000L,
         )
     }
@@ -160,7 +181,7 @@ fun ChatScreen(
         ChatController(
             db = container.db,
             bridge = container.sessionBridge,
-            refresh = { poller.refresh(force = true) is AppResult.Success },
+            refresh = { refreshAll(true) },
             mode = { ChatMode.INJECT },
             timeoutMs = 5_000L,
         )
@@ -209,12 +230,13 @@ fun ChatScreen(
         }
     }
 
-    // Extract activity roughly every 5 s (throttled) while the session panel is expanded.
+    // Extract activity + token balance roughly every 5 s (throttled) while the session panel is
+    // expanded. Both pollers keep their own throttle window, so this 1.5 s tick stays cheap.
     LaunchedEffect(attached, pageFinished) {
         if (!attached || !pageFinished) return@LaunchedEffect
         while (isActive) {
             if (activeController?.errorDescription == null) {
-                runCatching { poller.refresh(force = false) }
+                runCatching { refreshAll(false) }
             }
             delay(1_500)
         }
@@ -245,7 +267,7 @@ fun ChatScreen(
             is RespondResult.AckedRefreshFailed -> lastResolution = Resolution(decision, permission, permission.action)
             is RespondResult.AlreadyResolved -> {
                 appVm.showToast(strings.permissionAlreadyResolved)
-                scope.launch { runCatching { poller.refresh(force = true) } }
+                scope.launch { runCatching { refreshAll(true) } }
             }
             is RespondResult.Failed -> {
                 val msg = when (res.reason) {
@@ -257,7 +279,7 @@ fun ChatScreen(
                     RespondError.UNKNOWN -> strings.permissionFailed
                 }
                 appVm.showToast(msg)
-                scope.launch { runCatching { poller.refresh(force = true) } }
+                scope.launch { runCatching { refreshAll(true) } }
             }
         }
     }
@@ -290,8 +312,8 @@ fun ChatScreen(
         scope.launch {
             when (val r = chatController.sendMessage(accountId, text)) {
                 is ChatSendResult.Sent -> {
+                    // ChatController already ran refreshAll(true) (activity + token balance).
                     draft = ""
-                    runCatching { poller.refresh(force = true) }
                 }
                 is ChatSendResult.Failed -> {
                     val msg = when (r.reason) {
@@ -344,14 +366,23 @@ fun ChatScreen(
             )
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(
-                    text = account.name,
-                    color = p.ink,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                // Name and live token chip share the first line; the status line keeps the full
+                // column width so "Sesi aktif · muse.ai" is not squeezed by a billion-scale chip.
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = account.name,
+                        color = p.ink,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (account.tokens != null) {
+                        Spacer(Modifier.width(8.dp))
+                        TokenChip(account.tokens, strings.lang)
+                    }
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val dotColor = when (session) {
                         SessionState.ACTIVE -> p.green
@@ -373,7 +404,6 @@ fun ChatScreen(
                     )
                 }
             }
-            TokenChip(account.tokens, strings.lang)
             Box {
                 Box(
                     modifier = Modifier

@@ -70,6 +70,11 @@ class PreferencesRepository(private val dataStore: DataStore<Preferences>) {
         if (pinSalt != null) p[KEY_PIN_SALT] = pinSalt else p.remove(KEY_PIN_SALT)
     }
 
+    /** Internal: Muse server-action id discovered from the live page (not part of AppPreferences). */
+    suspend fun usageActionId(): String? = safeData.map { it[KEY_USAGE_ACTION_ID] }.distinctUntilChanged().first()
+
+    suspend fun setUsageActionId(value: String) = dataStore.edit { it[KEY_USAGE_ACTION_ID] = value }
+
     companion object {
         const val FILE_NAME = "muse_prefs"
         const val DEFAULT_TIMEOUT = 60
@@ -85,6 +90,7 @@ class PreferencesRepository(private val dataStore: DataStore<Preferences>) {
         val KEY_AUTO_LOCK_TIMEOUT = intPreferencesKey("autoLockTimeoutSec")
         val KEY_PIN_HASH = stringPreferencesKey("pinHash")
         val KEY_PIN_SALT = stringPreferencesKey("pinSalt")
+        val KEY_USAGE_ACTION_ID = stringPreferencesKey("usageActionId")
 
         fun create(context: Context): PreferencesRepository {
             val ds = PreferenceDataStoreFactory.create(

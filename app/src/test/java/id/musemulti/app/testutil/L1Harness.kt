@@ -32,6 +32,7 @@ import id.musemulti.app.domain.usecase.ObserveHomeUseCase
 import id.musemulti.app.domain.usecase.ObservePickCandidatesUseCase
 import id.musemulti.app.domain.usecase.OpenSessionUseCase
 import id.musemulti.app.domain.usecase.RefreshActivityUseCase
+import id.musemulti.app.domain.usecase.RefreshUsageUseCase
 import id.musemulti.app.domain.usecase.TogglePinForSelectionUseCase
 import id.musemulti.app.domain.usecase.UpdateAccountUseCase
 import id.musemulti.app.session.InMemoryProfileSessionTracker
@@ -85,6 +86,7 @@ class L1Env(
     val observePickCandidates = ObservePickCandidatesUseCase(db)
     val observeChat = ObserveChatUseCase(db)
     val refreshActivity = RefreshActivityUseCase(db, clock, gate)
+    val refreshUsage = RefreshUsageUseCase(db, clock, gate)
     val deleteAccounts = DeleteAccountsUseCase(db, clock, gate, undoManager, purgeExecutor)
     val togglePin = TogglePinForSelectionUseCase(db, clock, gate, undoManager)
     val moveAccounts = MoveAccountsToGroupUseCase(db, clock, gate, undoManager)
@@ -106,7 +108,7 @@ class L1Env(
         order: Int = 0,
         pin: Int? = null,
         state: String = SessionStates.ACTIVE,
-        tokens: Int? = null,
+        tokens: Long? = null,
         unread: Int = 0,
         preview: String? = null,
         previewAt: Long? = null,

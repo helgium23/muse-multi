@@ -282,14 +282,14 @@ private fun MiniAvatar(account: AccountEntity, size: Dp, modifier: Modifier = Mo
     }
 }
 
-/** Tokens pill: normal gray chip, amber when < 50, red when 0. Nothing when tokens == null. */
+/** Tokens pill (Long: Muse balances reach billions): gray, amber when < 50, red when 0. Hidden when null. */
 @Composable
-fun TokenChip(tokens: Int?, lang: Lang, modifier: Modifier = Modifier) {
+fun TokenChip(tokens: Long?, lang: Lang, modifier: Modifier = Modifier) {
     if (tokens == null) return
     val p = LocalMusePalette.current
     val (bg, fg) = when {
-        tokens <= 0 -> p.redSoft to p.redDeep
-        tokens < 50 -> p.amberSoft to p.amberInk
+        tokens <= 0L -> p.redSoft to p.redDeep
+        tokens < 50L -> p.amberSoft to p.amberInk
         else -> p.chip to p.chipFg
     }
     val text = TokenFormatter.format(tokens, lang) ?: return

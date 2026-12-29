@@ -172,7 +172,7 @@ Aturan:
 | `avatarKey` | TEXT NOT NULL | `indigo`,`coral`,`teal`,`violet`,`gold`,`slate` | default `indigo` |
 | `profileName` | TEXT NOT NULL UNIQUE | `muse_<uuid>` | dipakai `ProfileStore`; tidak pernah memakai nama tampilan |
 | `sessionState` | TEXT NOT NULL | `PENDING_LOGIN` / `ACTIVE` / `NEEDS_LOGIN` | default `PENDING_LOGIN` |
-| `tokens` | INTEGER NULL | ≥ 0; NULL = tidak diketahui | chip token disembunyikan bila NULL |
+| `tokens` | INTEGER NULL (Long 64-bit) | ≥ 0; NULL = tidak diketahui | sisa token pool top-up Muse (`25 × topupBalance`), bisa miliaran (melebihi `Int.MAX_VALUE`); chip disembunyikan bila NULL |
 | `unreadCount` | INTEGER NOT NULL | 0..9999, default 0 | hanya dihitung saat sesi `ACTIVE` |
 | `isNew` | INTEGER NOT NULL | 0/1, default 0 | tag `Baru`; dihapus saat sesi dibuka atau aksi berikutnya |
 | `previewText` | TEXT NULL | ≤ 160 karakter bersih | ringkasan aktivitas terakhir dari Muse |
@@ -263,6 +263,7 @@ Aturan operasi (di dalam satu transaksi Room):
 | `appLockEnabled` | Boolean | `false` | P1 Kunci Aplikasi |
 | `autoLockTimeoutSec` | Int | `60` | P1 (0 = segera, 60, 300, 900) |
 | `pinHash` / `pinSalt` | String? | NULL | P1; PBKDF2-HMAC-SHA256 + salt acak 16 B; tidak pernah plaintext |
+| `usageActionId` | String? | NULL | internal (bukan `AppPreferences`): id server action `fetchSubscriptionAction` hasil penemuan ulang saat Muse deploy ulang; divalidasi `^[0-9a-f]{40,64}$`; fallback ke konstanta bawaan |
 
 Semua penulisan lewat `PreferencesRepository` (`edit { }` atomik). Nilai tak dikenal/korup → fallback ke default (DataStore corruption handler), dicatat tanpa crash.
 
@@ -317,7 +318,7 @@ Notasi: `→` hasil sukses; `✗` error yang diuji. Semua fungsi `suspend` kecua
 | `SetAutoCheckUpdateUseCase` | Boolean | memengaruhi `UpdateScheduler` | `T-PREF-09` |
 | `ClearCacheUseCase` | `()` → `CacheClearResult(freedBytes, webViewCacheCleared)` | (1) hapus isi `cacheDir` **kecuali** subfolder `updates/` milik updater (APK/part yang sedang diunduh, siap dipasang, atau gagal tidak pernah disentuh dan tidak dihitung ke `freedBytes`, sehingga tidak perlu `Conflict`); (2) minta engine membersihkan HTTP cache WebView dengan aman (`webViewCacheCleared=false` bila engine tidak mendukung/gagal — bagian file tetap sukses); **tidak boleh** memanggil `WebStorage.deleteAllData` / `deleteBrowsingData` (menghapus cookie = logout) dan tidak menyentuh `databases/`, `filesDir`, DataStore, atau `pending_purges`; test instrumented memastikan cookie & localStorage tetap ada | `T-CACHE-01…08` |
 | `AppInfo` | `()` → `AppInfo(versionName, versionCode, packageName)` | dari `PackageManager`/`BuildConfig`; dipakai kartu Tentang & Cek Pembaruan | `T-INFO-01…02` |
-| `TokenFormatter.format` (murni) | `(n, lang)` → `"1.275 token"` (ID) / `"1,275 tokens"` (EN, tunggal `1 token`) | pengelompokan ribuan mengikuti bahasa; `null` → tidak menampilkan chip | `T-I18N-01…04` |
+| `TokenFormatter.format` (murni) | `(n: Long?, lang)` → `"1.275 token"` (ID) / `"1,275 tokens"` (EN, tunggal `1 token`) | pengelompokan ribuan mengikuti bahasa; `null` → tidak menampilkan chip; menerima nilai miliaran (Long) | `T-I18N-01…04` |
 | `RelativeTimeFormatter` (murni) | `(instant, now, lang)` → teks | < 1 menit "Baru saja"/"Just now"; kemarin "Kemarin"/"Yesterday"; ≤ 7 hari "N hari lalu"/"N days ago"; lebih → tanggal pendek; jam format `HH.mm` | `T-I18N-06…10` |
 
 ### 3.4 Aktivitas Muse (token, pesan, izin, chat)
@@ -325,7 +326,11 @@ Notasi: `→` hasil sukses; `✗` error yang diuji. Semua fungsi `suspend` kecua
 | Fungsi | Masukan → Hasil | Aturan | Test ID |
 |---|---|---|---|
 | `ActivityPayloadParser.parse` (murni) | `(jsonRaw)` → `AppResult<ActivitySnapshot>` | validasi skema §4.4; clamp & bersihkan teks; field tak dikenal diabaikan; JSON rusak/versi tak dikenal → `Failure(UpdateRejected/Validation)` dan **tidak** mengubah data lama | `T-EXT-01…12` |
-| `RefreshActivityUseCase` | `(accountId, ActivitySnapshot, fetchedAt)` → `Unit` | transaksi: tolak snapshot bila `fetchedAt < accounts.activityFetchedAt` (usang → no-op); update `tokens` (null bila tak tersedia), `unreadCount`, `previewText/At`, `activityFetchedAt`, `sessionState` (sinyal logout dari halaman login → `ACTIVE→NEEDS_LOGIN`, unread→0, izin tertunda dihapus), ganti seluruh `pending_permissions` akun dengan daftar dari snapshot; `isNew` tidak diubah kecuali sesi baru login; tidak pernah menyimpan cookie/URL | `T-EXT-13…17` |
+| `RefreshActivityUseCase` | `(accountId, ActivitySnapshot, fetchedAt)` → `Unit` | transaksi: tolak snapshot bila `fetchedAt < accounts.activityFetchedAt` (usang → no-op); update `tokens` hanya bila snapshot membawanya (elemen DOM legacy; `null` di halaman chat live → saldo tersimpan dari `RefreshUsageUseCase` dipertahankan), `unreadCount`, `previewText/At`, `activityFetchedAt`, `sessionState` (sinyal logout dari halaman login → `ACTIVE→NEEDS_LOGIN`; unread→0; izin tertunda dihapus; token & preview disimpan), ganti seluruh `pending_permissions` akun dengan daftar dari snapshot; `isNew` tidak diubah kecuali sesi baru login; tidak pernah menyimpan cookie/URL | `T-EXT-13…17` |
+| `UsagePayloadParser.parseState/parseSubscription/parseDiscovery` (murni) | `raw` / `JsonObject` → `UsageRead`/`DiscoveryRead`/`AppResult<UsageSnapshot>` | validasi skema `{schema:1,...}`; `pending:true` → menunggu; `ok:false` → kode error disanitasi `^[a-z0-9_]{1,40}$` (lainnya `unknown`); `http_404`/`action_not_found` ditandai untuk penemuan ulang id; `topupTotal`/`topupBalance` integer 0..1e12 (wajib, bukan string/negatif/pecahan); `topupTotal==0` → `UsageSnapshot(null,null)`; `tokensLeft = min(balance,total) × 25`, `tokensTotal = total × 25` (Long); payload > 64 KiB ditolak; tidak pernah melempar | `T-TOK-01…09` |
+| `RefreshUsageUseCase` | `(accountId, UsageSnapshot, fetchedAt)` → `Unit` | via `ActionGate` + transaksi Room: akun hilang → `NotFound`; `tokens` tidak berubah → no-op (tidak menulis/mengubah `updatedAt`); berubah → simpan `tokens = tokensLeft` (termasuk `null` bila pool kosong) + `updatedAt`; tidak menyentuh status sesi, unread, izin, atau `activityFetchedAt`; kegagalan poll tidak pernah memanggil use case ini sehingga saldo terakhir dipertahankan | `T-TOK-22…24` |
+| `UsagePoller` | `(accountId, bridge, refresh, clock, actionId, onActionId)` → `AppResult<UsageSnapshot>` | hanya lewat `SessionJsBridge` WebView yang terlihat; throttle 5 dtk (otomatis) + `force`; memanggil skrip fetch lalu polling slot `window.__museMultiUsage` tiap 150 ms (maks 45×) sampai hasil/`timeout`; sukses → persist via `RefreshUsageUseCase`; gagal → kode error aman, `lastSnapshot` & saldo DB tidak dihapus; `action_not_found`/`http_404` → `discoveryScript` (scan chunk `/_next/static/*.js` yang sudah dimuat, cooldown 60 dtk), simpan id baru, coba sekali lagi; mutex menyerialkan panggilan dari tick periodik & aksi chat/izin; pencatatan hanya kode error (`network`/`timeout` → `UpdateErrorCode.NETWORK` retryable) | `T-TOK-10…21` |
+| `UsageActionIdStore` | `current()` / `update(id)` | baca id dari DataStore; kosong/tidak valid → `UsageScripts.DEFAULT_ACTION_ID`; update hanya menerima id hex 40–64 karakter | `T-TOK-21` |
 | `SessionStateDetector.evaluate` (murni) | `(signals, prev, now)` → `SessionState` + `confidence` | aturan §4.3; debounce; tidak flip ke `NEEDS_LOGIN` karena redirect sementara | `T-SESS-01…12`, `T-SESS-15` |
 | `PermissionResponder.respond` | `(accountId, permissionId, decision)` → `RespondResult` | kirim aksi ke sesi Muse yang sedang terbuka (JS §4.5); tunggu ack ≤ 5 dtk; refresh aktivitas; ✗ `NotFound` (sudah selesai) → tetap refresh & `Success(AlreadyResolved)`; ✗ `Timeout`/`Network` → izin tetap tertunda; idempoten | `T-PERM-01…11` |
 | `ChatController` (P1, tergantung spike) | `observe(accountId)`, `sendMessage(accountId, text)` | pesan diambil dari DOM Muse saat sesi terbuka; bila pengiriman pesan tidak andal → composer membuka sesi Muse penuh (keputusan spike) | `T-CHAT-01…05` |
@@ -435,17 +440,82 @@ Kontrak skrip injeksi (`muse-extract.v1.js`, dijalankan via `evaluateJavascript`
 }
 ```
 - `permission` hanya satu permintaan terbaru yang tertunda (bila Muse mengizinkan banyak, pilih yang paling awal/terbaru sesuai DOM; id = hash stabil dari teks bila atribut id tidak ada).
-- `tokens: null` bila elemen saldo tidak ditemukan → chip disembunyikan; `unread: null` → pakai 0; `preview: null` → kosong.
+- `tokens: null` bila elemen saldo tidak ditemukan → chip disembunyikan; `unread: null` → pakai 0; `preview: null` → kosong. Halaman chat live **tidak** merender elemen saldo (`[data-testid="token-balance"]` hanya dipertahankan untuk kompatibilitas/fixture); saldo nyata diambil lewat jalur terpisah (§4.6.1) dan `RefreshActivityUseCase` tidak menghapus saldo itu saat snapshot `tokens: null`.
 - Parser: tolak `schema != 1`; `tokens` integer 0..1.000.000.000 (selain itu → `null`); `unread` 0..9.999 (selain itu → 0); string di-trim, buang karakter kontrol & bidi, batasi `action` 80 / `summary` 80 / `recipient` 120 / `subject` 160 / `bodyPreview` 200 / `preview.text` 160 char; `summary` kosong → fallback `action`; `loggedIn` boolean; **tidak** mengeksekusi HTML; `requestedAt`/`at` epoch ms (masa depan > now+5 mnt di-clamp ke `now`).
-- Trigger ekstraksi: (1) setelah `onPageFinished` pada `muse.ai` dan state `ACTIVE`; (2) 1 dtk setelah `CompleteLogin`; (3) setelah `PermissionResponder` selesai; (4) saat layar sesi kembali foreground (onResume); (5) periodik tiap 60 dtk selama layar sesi terbuka; throttle minimum 5 dtk antar panggilan.
+- Trigger ekstraksi: (1) setelah `onPageFinished` pada `muse.ai` dan state `ACTIVE`; (2) 1 dtk setelah `CompleteLogin`; (3) setelah `PermissionResponder` selesai; (4) saat layar sesi kembali foreground (onResume); (5) tick periodik 1,5 dtk selama panel sesi inline terbuka & halaman selesai dimuat, dengan throttle minimum 5 dtk antar panggilan; `force=true` melewati throttle (dipakai setelah aksi izin/kirim pesan).
 - Kegagalan: 1× gagal → coba lagi 1,5 dtk; 3× berturut-turut → tandai `activityStale=true` (state di memori sesi, tidak di DB), data lama dipertahankan, tidak menampilkan izin palsu; log aman.
 - **What is NOT extracted:** kredensial, isi percakapan lengkap di luar yang ditampilkan, cookie value, token sesi.
+
+#### 4.6.1 Saldo token realtime (`fetchSubscriptionAction`)
+
+Halaman chat Muse tidak menampilkan saldo token; nilainya diambil oleh klien web Muse sendiri lewat
+**Next.js server action** `fetchSubscriptionAction` saat panel Settings → General dibuka. Aplikasi
+memanggil request same-origin yang sama dari WebView yang sedang terlihat (cookie tetap di dalam
+WebView; tidak ada penyalinan cookie/header auth ke OkHttp):
+
+```http
+POST https://muse.ai/
+accept: text/x-component
+next-action: <action id, 42 hex; bawaan 40c985ea28ddf1a46e03882544f090568fddef8571>
+content-type: text/plain;charset=UTF-8
+
+[{"includeAgreement":true}]
+```
+
+Respons `text/x-component` berisi baris `0:{"a":"$@1",...}` dan
+`1:{"success":true,"subscription":{...}}`. `UsageScripts.buildFetchScript` memvalidasi action id
+(`^[0-9a-f]{40,64}$`, JSON-encoded), menjalankan `fetch` di halaman (`credentials: 'same-origin'`,
+`cache: 'no-store'`, timeout abort 6,5 dtk), memilih baris JSON yang memuat objek `subscription`, dan
+menaruh hasil ringkas di `window.__museMultiUsage`; `UsageScripts.readScript` mengambilnya
+(`{schema:1,pending:true}` selama menunggu). `evaluateJavascript` tidak menunggu Promise, sehingga
+`UsagePoller` membaca slot itu tiap 150 ms (maks 45×).
+
+Field yang dipakai (payload live 29 Des 2026):
+
+| Field | Contoh | Arti |
+|---|---|---|
+| `topupBalance` | `159718222` | sisa pool "Additional tokens" dalam satuan 1/25 token |
+| `topupTotal` | `160000000` | total pool top-up dalam satuan 1/25 token |
+| `usage.percentUsed` / `usage.resetsAt` | `29` / `1798707038` | pemakaian batas mingguan paket Free (hanya persen; bukan jumlah token) |
+
+- **Rumus token** (sesuai bundle Muse, modul `967094`: `b(a) = 25 * a`):
+  `tokensLeft = min(topupBalance, topupTotal) × 25`, `tokensTotal = topupTotal × 25`.
+  Contoh live: `159718222 × 25 = 3.992.955.550 token` (ditampilkan Muse sebagai "3.9B tokens left").
+  Karena melebihi `Int.MAX_VALUE`, `tokens` disimpan sebagai `Long?` dari Room sampai
+  `TokenFormatter`/`TokenChip`/`GroupSummary.totalTokens`.
+- `topupTotal == 0` → tidak ada pool top-up → `UsageSnapshot(null, null)` → `accounts.tokens = NULL`
+  → chip disembunyikan (tidak menampilkan "0 token" palsu). Nilai non-integer/negatif/string/pecahan
+  atau di luar `0..1e12` → `Failure(UpdateRejected/Validation)` dan saldo lama dipertahankan.
+- **Polling & pembaruan realtime:** selama panel sesi inline terbuka dan halaman selesai dimuat,
+  tick 1,5 dtk menjalankan `ActivityPoller` + `UsagePoller`; masing-masing ber-throttle 5 dtk
+  (efektif ~6 dtk). Setelah kirim pesan sukses, balasan izin, atau `AlreadyResolved`, kedua poller
+  dipaksa refresh (`force=true`). Saat panel ditutup / layar ditinggalkan, WebView di-`destroy` dan
+  polling berhenti (tidak ada WebView tersembunyi). Saldo terakhir tetap tampil di Chat, Beranda, dan
+  halaman Grup lewat Room Flow.
+- **Kegagalan:** error HTTP/jaringan/timeout/parse tidak pernah mengubah `sessionState`, tidak
+  menandai `activityStale`, dan tidak menghapus `lastSnapshot`/saldo DB; kode error disanitasi
+  (`http_401`, `http_500`, `network`, `timeout`, `bad_response`, `origin`, `exception`, `unknown`).
+  Tidak ada nilai saldo, cookie, URL, atau data akun yang masuk log.
+- **Rotasi action id antar-deploy:** id bawaan tersimpan di `UsageScripts.DEFAULT_ACTION_ID`
+  (diverifikasi live). Bila Muse deploy ulang dan id berubah, respons `http_404` /
+  `x-nextjs-action-not-found: 1` (`action_not_found`) memicu `UsageScripts.discoveryScript`, yang
+  memindai resource `/_next/static/**/*.js` yang sudah dimuat (cache WebView, `credentials: 'omit'`)
+  untuk regex `createServerReference("<id>", …, "fetchSubscriptionAction")`, menyimpan id baru ke
+  DataStore (`usageActionId`) lewat `UsageActionIdStore`, lalu mencoba sekali lagi. Penemuan ulang
+  di-cooldown 60 dtk; bila chunk Settings belum pernah dimuat, pemindaian gagal dengan aman sampai
+  chunk itu ada di cache. `readDiscoveryScript` mengambil hasil dari
+  `window.__museMultiUsageDiscovery`.
+- `RefreshUsageUseCase` menyimpan saldo hanya bila berubah; `RefreshActivityUseCase` tidak lagi
+  menimpa `tokens` dengan `null` dari DOM live.
+- **What is NOT extracted:** `usageRowValueLabel`, email/identitas, `managementActions`, cookie, atau
+  data langganan lain; hanya dua angka top-up untuk menghitung saldo token.
 
 **PermissionResponder**: saat pengguna menekan Tolak/Izinkan di layar Izin & Chat, backend menyuntikkan skrip yang mengklik tombol aksi yang cocok pada kartu izin di DOM Muse (bukan sekadar menyimpan state lokal), menunggu hasil ack, lalu menjalankan ekstraksi ulang. Bila izin sudah hilang → `AlreadyResolved` + refresh. Bila gagal/timeout → error ditampilkan, izin tetap tertunda, pengguna dapat membuka sesi Muse penuh. Selama proses, kedua tombol dinonaktifkan.
 
 ### 4.7 Keamanan & privasi yang diuji
 - Tidak ada `addJavascriptInterface`; tidak ada `WebView` untuk konten di luar allowlist; tidak ada `file://` access; tidak ada cleartext (network security config `cleartextTrafficPermitted=false`).
 - Tidak ada log berisi URL lengkap dengan query token, cookie, atau data akun; logger hanya host + path pola aman.
+- Server action saldo token (`fetchSubscriptionAction`) hanya dipanggil lewat `fetch` same-origin di dalam WebView sesi yang terlihat; cookie tidak pernah disalin ke lapisan native/HTTP lain. Action id divalidasi `^[0-9a-f]{40,64}$` sebelum diinterpolasi sebagai string JSON; isi respons hanya diparse sebagai angka top-up dan kode error dibatasi daftar aman.
 - `android:allowBackup="false"`, `dataExtractionRules`/`fullBackupContent` mengecualikan seluruh data WebView & DataStore.
 - `FileProvider` hanya untuk folder `updates/` (APK), `exported=false`, `grantUriPermissions=true`.
 - Manifest izin: `INTERNET`, `REQUEST_INSTALL_PACKAGES`, `CAMERA`, `RECORD_AUDIO`, `USE_BIOMETRIC` (P1), (opsional `POST_NOTIFICATIONS` tidak dipakai di v1.0 karena tanpa notifikasi push; unduhan update berjalan foreground di aplikasi).
@@ -722,7 +792,7 @@ Aturan deterministik:
 |---|---|---|
 | T-I18N-01 | `formatTokens(null)`; `0` | `null` → `null` (chip disembunyikan); 0 → `"0 token"` / `"0 tokens"` |
 | T-I18N-02 | `1`, `480`, `715` ID & EN | `"1 token"` (ID & EN tunggal); `"480 token"` / `"480 tokens"` |
-| T-I18N-03 | `1275`, `1000000`, `999` | `"1.275 token"` / `"1,275 tokens"`; `"1.000.000 token"` / `"1,000,000 tokens"`; `999` tanpa pemisah |
+| T-I18N-03 | `1275`, `1000000`, `999`, `3992955550` (Long) | `"1.275 token"` / `"1,275 tokens"`; `"1.000.000 token"` / `"1,000,000 tokens"`; `999` tanpa pemisah; nilai miliaran: `"3.992.955.550 token"` / `"3,992,955,550 tokens"` |
 | T-I18N-04 | bahasa tidak dikenal / `null` | fallback `id` |
 | T-I18N-05 | label jumlah ID & EN: 0/1/2 | `"0 akun"`, `"1 akun"`, `"2 akun"`; `"0 accounts"`, `"1 account"`, `"2 accounts"`; `"1 dipilih"` / `"1 selected"`; `"dari 1 akun"` / `"of 1 account"`; ringkasan grup `"Grup · 3 akun · 480 token"` / `"Group · 3 accounts · 480 tokens"` |
 | T-I18N-06 | waktu < 60 dtk; hari sama > 1 mnt; kemarin | `"Baru saja"` / `"Just now"`; `"HH.mm"` (mis. `"09.41"`); `"Kemarin"` / `"Yesterday"` |
@@ -811,7 +881,7 @@ Aturan deterministik:
 | T-GRP-19 | DeleteGroup tidak mengubah token, unread, izin tertunda, sesi anggota | snapshot activity utuh |
 | T-GRP-20 | Setelah DeleteGroup, urutan relatif akun non-pin lama dipertahankan | hanya blok depan yang bergeser |
 | T-GRP-21 | `ObserveGroupDetail`: ada / tidak ada | anggota urut `position`; `null` bila grup hilang; re-emit saat membership/token/izin berubah |
-| T-GRP-22 | Detail: token null & `dari N akun` | `totalTokens` hanya non-null; `tokenAccountCount` sesuai; `memberCount` = jumlah anggota |
+| T-GRP-22 | Detail: token null & `dari N akun` | `totalTokens` hanya non-null; `tokenAccountCount` sesuai; `memberCount` = jumlah anggota; penjumlahan Long melampaui `Int.MAX_VALUE` tidak overflow |
 | T-GRP-23 | Detail: preview & `hasPendingPermission` | mengikuti §2.3; `hasPendingPermission=true` bila salah satu anggota punya izin |
 | T-GRP-24 | Detail setelah anggota logout | state `NEEDS_LOGIN`, unread 0, izin tertunda anggota itu hilang, `preview` pindah ke anggota berikutnya |
 
@@ -904,7 +974,7 @@ Aturan deterministik:
 | T-EXT-10 | `loggedIn=false` + ada permission | snapshot logout; permission diabaikan |
 | T-EXT-11 | Payload > 32 KB / nesting > 8 level | `Failure` cepat; parser tidak hang |
 | T-EXT-12 | Field/tipe tak dikenal (objek ekstra, number untuk field string) | field asing diabaikan; tipe salah → fallback field; tanpa exception |
-| T-EXT-13 | `RefreshActivity` happy (`fetchedAt` baru) | tokens, unread, previewText/At, activityFetchedAt ter-update; izin diganti; sinyal login `ACTIVE` |
+| T-EXT-13 | `RefreshActivity` happy (`fetchedAt` baru) | tokens (bila snapshot membawa; `tokens: null` mempertahankan saldo tersimpan), unread, previewText/At, activityFetchedAt ter-update; izin diganti; sinyal login `ACTIVE` |
 | T-EXT-14 | `RefreshActivity` tanpa permission | izin lama terhapus; `hasPendingPermission` grup → false; preview kembali ke unread/read |
 | T-EXT-15 | `RefreshActivity` sinyal logout | `ACTIVE→NEEDS_LOGIN`; unread=0; izin tertunda dihapus; tokens & previewText disimpan; `PENDING` tetap `PENDING` |
 | T-EXT-16 | `fetchedAt` lebih lama / sama / lebih baru dari `activityFetchedAt` | lebih lama → no-op total; sama/lebih baru → diproses |
@@ -940,6 +1010,30 @@ Aturan deterministik:
 | T-CHAT-03 | Sesi tidak `ACTIVE` / tidak terbuka | `Failure(SessionUnavailable)` |
 | T-CHAT-04 | Gagal/timeout saat kirim | `Failure(Retryable)`; VM mempertahankan isi input |
 | T-CHAT-05 | Feature flag `OPEN_SESSION` | `ChatController.sendMessage` → `Failure(Unsupported)`; UI menampilkan tombol buka sesi penuh |
+| T-TOK-01 | Payload langganan live (`topupBalance=159718222`, `topupTotal=160000000`) | `tokensLeft=3.992.955.550`, `tokensTotal=4.000.000.000` (Long, > `Int.MAX_VALUE`) |
+| T-TOK-02 | State `pending:true`, `pending:false` + error, pending dengan field sisa | `Pending` menang; `pending:false` tidak dianggap pending; `ok:false` → `Failure(kode)` |
+| T-TOK-03 | Kode error `http_404`/`action_not_found` vs kode lain; kode aneh/tipe salah | Hanya dua kode pertama `actionRejected=true`; kode tidak valid → `unknown`; tidak ada bocoran teks halaman |
+| T-TOK-04 | JSON rusak/array/`null`/skema salah/`ok` bukan boolean/`subscription` bukan objek/> 64 KiB | Semua `UsageRead.Failure` tanpa exception |
+| T-TOK-05 | `topupTotal=0`; `balance>total`; `balance=0`; `balance=1`; nilai batas 1e12 | `0` → `(null,null)`; clamp ke total; 0 → 0 token; 1 → 25 token; 1e12 unit → 25e12 token tanpa overflow |
+| T-TOK-06 | `topupTotal`/`topupBalance` negatif, string, pecahan, notasi ilmiah, null, hilang, > 1e12 | `Failure(UpdateRejected/Validation)` |
+| T-TOK-07 | Parser penemuan: pending, id 40/64 hex, id 39/65/huruf besar/aneh/non-string, `ok:false`, skema salah | `Found` hanya untuk id valid; selain itu `NotFound(kode)` |
+| T-TOK-08 | Validasi action id: 40/42/64 hex vs 39/65/huruf besar/non-hex/spasi/newline/quote/backslash/NUL | Valid hanya lowercase hex 40–64; id tidak valid → `buildFetchScript` = `null` |
+| T-TOK-09 | Kontrak skrip fetch/read/discovery | Header `next-action` ber-id JSON-encoded, `accept: text/x-component`, `content-type`, body `[{"includeAgreement":true}]`, `credentials: same-origin`, `no-store`, abort 6500 ms, slot `window.__museMultiUsage`; read tanpa `fetch`; discovery hanya `/_next/static/` same-origin, `force-cache`, `credentials: omit` |
+| T-TOK-10 | Poll sukses: fetch → read pending → read sukses | Delay 150 ms; persist `(acc,snapshot,now)`; `lastSnapshot`/`lastSuccessAt` terisi; error null |
+| T-TOK-11 | Throttle otomatis 5 dtk, snapshot cache, dan `force=true` | Dalam jendela: tanpa panggilan bridge, kembalikan snapshot cache; force memanggil ulang; batas 14.999/15.000 ms |
+| T-TOK-12 | Gagal setelah sukses (HTTP 500 lalu jaringan) | `lastSnapshot` & saldo DB tidak terhapus; `UpdateRejected(VALIDATION)` / `(NETWORK, retryable=true)`; log hanya kode, tanpa saldo |
+| T-TOK-13 | Sesi tidak terbuka; gagal tanpa snapshot lalu dipanggil dalam throttle | `SessionUnavailable`; tidak ada panggilan bridge saat sesi tertutup; force tetap mencoba |
+| T-TOK-14 | Bridge timeout saat mulai, sesi hilang, read error, state rusak, poll habis (`maxPolls=2`) | Kode `timeout`/`session`/`bad_payload`; poll habis → `NETWORK timeout`; delay 10 ms × 2 |
+| T-TOK-15 | Fetch ditolak `action_not_found` → discovery menemukan id baru → retry sekali | Id baru disimpan via `onActionId`; fetch kedua memakai id baru; sukses; panggilan berikutnya langsung id baru; delay discovery 150 ms |
+| T-TOK-16 | Discovery mengembalikan id yang sama dengan id saat ini | Tidak retry; `Failure(action_not_found)`; fetch hanya 1× |
+| T-TOK-17 | Discovery gagal lalu `refresh` lagi dalam 60 dtk, lalu setelah 60 dtk | Cooldown mencegah discovery berulang; setelah 60 dtk discovery dijalankan lagi |
+| T-TOK-18 | Bridge gagal saat memulai discovery | Error asli `action_not_found` dikembalikan; tidak crash; fetch hanya 1× |
+| T-TOK-19 | Dua `refresh(force=true)` bersamaan saat read pertama tertahan | Panggilan kedua menunggu mutex; tidak ada fetch kedua sebelum slot pertama selesai; hasil dua-duanya benar |
+| T-TOK-20 | Use case `refresh` mengembalikan `false` (akun hilang) | Poller tetap `Success`, `lastSnapshot` terisi, log menyebut akun hilang tanpa nilai saldo |
+| T-TOK-21 | `UsageActionIdStore`: baca kosong/tidak valid/valid; update tidak valid vs valid | Fallback ke default untuk kosong/tidak valid; update tidak valid tidak menulis; update valid menulis dan dipakai |
+| T-TOK-22 | `RefreshUsage` menyimpan saldo 3,99 miliar; lalu `RefreshActivity` dengan `tokens:null` | `accounts.tokens=3.992.955.550`; `updatedAt` terisi; identitas/urutan/sesi/unread tidak berubah; `RefreshActivity` mempertahankan saldo |
+| T-TOK-23 | `RefreshUsage` saldo sama (no-op), berubah, lalu pool kosong (`null`) | Sama → `updatedAt` tidak berubah; berubah → tersimpan + `updatedAt`; `null` → chip disembunyikan |
+| T-TOK-24 | `RefreshUsage` untuk akun terhapus; akun lain | `Failure(NotFound)`; akun lain tidak tersentuh; update akun yang ada hanya mengubah akun itu |
 
 #### 7.3.8 Updater, tooling rilis, kunci aplikasi (`T-UPD-*`, `T-PUB`, `T-LOCK`)
 

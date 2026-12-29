@@ -69,7 +69,8 @@ debugging dan tidak memuat alat ini.
 |---|---|---|---|
 | 1 | Login Meta / popup SSO | **Belum** | Sesi login disiapkan manual oleh pengguna di WebView. Halaman auth memakai pane `[data-testid="native-auth-access-pane"]` dengan field "Mobile number or email" (`autocomplete="username webauthn"`) dan tombol "Continue" (tanpa input password di langkah pertama); alur popup/redirect Meta, CAPTCHA, 2FA belum dilalui otomatis |
 | 2 | Deteksi status login | **Terverifikasi** | `probeScript` live: `selectorVersion: 2`, judul `Chat — Muse`, `hasLoginForm: false`, `hasLoggedInMarker: true`. LoginScreen mendeteksi `LOGGED_IN` dua kali berturut-turut lalu `CompleteLoginUseCase` mengubah akun `PENDING_LOGIN → ACTIVE`; Beranda menampilkan akun aktif dan pratinjau. Setelah reinstall `-r` (proses baru), sesi WebView tetap login dan ChatScreen membuka halaman tanpa login ulang |
-| 3 | Ekstraksi aktivitas | **Terverifikasi sebagian** | `extractScript` live mengembalikan `schema: 1, loggedIn: true, tokens: null, unread: 0, permission: null, preview: {text (107 karakter), at}` dari log pesan; `ActivityPoller` menyimpan `previewText`, `previewAt`, `activityFetchedAt` ke Room. Tidak ada saldo token, badge unread, nama/email akun di DOM halaman chat → token `null` (chip disembunyikan), unread `0`, identitas kosong → nama fallback "Muse". `identityScript` mengembalikan `name/hint` kosong |
+| 3 | Ekstraksi aktivitas | **Terverifikasi sebagian** | `extractScript` live mengembalikan `schema: 1, loggedIn: true, tokens: null, unread: 0, permission: null, preview: {text (107 karakter), at}` dari log pesan; `ActivityPoller` menyimpan `previewText`, `previewAt`, `activityFetchedAt` ke Room. Tidak ada saldo token, badge unread, nama/email akun di DOM halaman chat → token `null`, unread `0`, identitas kosong → nama fallback "Muse". `identityScript` mengembalikan `name/hint` kosong |
+| 3b | Saldo token realtime | **Terverifikasi** | Halaman chat tidak menampilkan token, tetapi panel Settings → General memanggil server action Next.js `fetchSubscriptionAction` (`POST /`, `next-action: 40c985ea…f8571`, body `[{"includeAgreement":true}]`). Request yang sama diputar ulang dari WebView terlihat dengan cookie same-origin (tanpa menyalin cookie): `topupBalance=159718222`, `topupTotal=160000000` → `×25` = **3.992.955.550 / 4.000.000.000 token**. Chip `⚡ 3.992.955.550 token` tampil di header Chat dan Beranda, bertahan setelah reinstall `-r`/restart; wrapper `fetch` di halaman live mencatat 3 POST saldo dalam 12 dtk saat panel sesi terbuka (interval ~5,5–6 dtk). Detail di §4.2 |
 | 4 | Kartu izin tertunda | **Belum diuji dengan kartu nyata**; markup & logika klik terverifikasi | Saat verifikasi tidak ada approval yang tertunda di DOM. Markup diambil dari bundle JS live lalu diuji dengan kartu sintetis di konteks JS WebView: `extractScript` menghasilkan `action`, `summary`, `recipient`, `bodyPreview` yang bersih; `PermissionScripts` mengklik tombol yang benar (`Allow`, `Allow once` yang primary, `Deny`), tidak pernah mengklik `Review details` / `More allow options`; tanpa kartu → `notFound` |
 | 5 | Composer chat (`ChatScripts`, mode `INJECT`) | **Terverifikasi sampai seleksi tombol** | Di halaman live, skrip mengisi textarea dengan teks uji lewat native value setter + event `input`/`change`; React langsung menampilkan `[data-hatch-composer-action="send"] button` (`aria-label="Send"`, `data-pel-click="chat_send_message"`), skrip menemukan dan memanggil `.click()` pada tombol itu. Untuk menghindari pesan sampah di akun nyata, klik dicegat saat pengujian (tidak ada pesan terkirim); textarea dibersihkan lagi. Pengiriman nyata sampai pesan muncul di log belum diuji |
 | 6 | Izin situs & file chooser | **Belum** | Komposer live memuat tombol "Attach file" (`chat_tap_attachment`, membuka `input[type=file][multiple]` tersembunyi) dan "Dictate a message" (`chat_tap_dictation`); dialog runtime kamera/mikrofon, pemilih berkas, dan unduhan situs belum diuji |
@@ -114,6 +115,60 @@ debugging dan tidak memuat alat ini.
   Devices, Data controls, Voice and avatar, Help & support, Legal info, Log out. Tidak ditemukan email
   akun di panel ini saat diperiksa.
 
+### 4.2 Saldo token realtime (`fetchSubscriptionAction`, 29 Des 2026)
+
+- **Sumber data.** Settings → General menampilkan teks `Free plan · Weekly limit resets on Dec 31 ·
+  29% used · Additional tokens · 0% used (3.9B tokens left) · Upgrade`. Teks itu dirender dari respons
+  server action Next.js `fetchSubscriptionAction` yang dipanggil klien web saat panel dibuka.
+- **Request live** (direkam dari WebView):
+
+  ```http
+  POST https://muse.ai/
+  accept: text/x-component
+  next-action: 40c985ea28ddf1a46e03882544f090568fddef8571
+  content-type: text/plain;charset=UTF-8
+
+  [{"includeAgreement":true}]
+  ```
+
+  Header `next-router-state-tree` dan `x-deployment-id` ikut terkirim oleh web tetapi **tidak wajib**:
+  request minimal di atas (diuji lewat `fetch` in-page dengan `credentials: 'same-origin'`) mendapat
+  HTTP 200 `text/x-component` 787 byte. Respons berisi baris `0:{"a":"$@1","q":"","i":false}` dan
+  `1:{"success":true,"subscription":{…}}`.
+- **Field penting** (`subscription`): `tier.tierId = "hatch_free"`, `usage.state = "METERED"`,
+  `usage.percentUsed = 29` (batas mingguan hanya persen, tanpa nominal token), `usage.resetsAt =
+  1798707038` (epoch detik), `topupBalance = 159718222`, `topupTotal = 160000000`,
+  `topupRowValueLabel = "0% used (3.9B tokens left)"`, `topupRowLabel = "Additional tokens"`.
+- **Rumus token** dari bundle klien (`1k4_bi97eviqz.js`, modul `967094`): `b(a) = 25 * a` (satuan unit →
+  token), sehingga `159718222 × 25 = 3.992.955.550` token tersisa dan `160000000 × 25 =
+  4.000.000.000` token total. Nilai ini melebihi `Int.MAX_VALUE` → `tokens` diubah menjadi `Long?`
+  (Room tetap `INTEGER` 64-bit; skema v1 tidak berubah) sampai formatter/chip/group summary.
+- **Hook klien** (bundle `05yu1vbvo-lds.js`/`2ressn2j1_8cr.js`): `createServerReference("<id>", …,
+  "fetchSubscriptionAction")` direferensikan lewat react-query key `["subscription", userId]`
+  (`staleTime: 60_000`, `refetchOnWindowFocus: false`, `retry: 1`). Chunk ini lazy-loaded saat Settings
+  dibuka; tidak ada prosedur baca pemakaian di tRPC `/api/hatch/trpc` (hanya mutasi langganan/top-up).
+- **Implementasi aplikasi.** `UsageScripts` menjalankan `fetch` same-origin di halaman (timeout 6,5 dtk),
+  memilih baris JSON yang memuat `subscription`, menaruh hasil di `window.__museMultiUsage`;
+  `UsagePoller` (lewat `SessionJsBridge` WebView terlihat) membacanya tiap 150 ms, memvalidasi dengan
+  `UsagePayloadParser` (`topupTotal == 0` → saldo `null`/chip tersembunyi; `tokens = min(balance,total) ×
+  25`), lalu `RefreshUsageUseCase` menyimpan ke Room hanya saat berubah. Poller berjalan di tick 1,5 dtk
+  yang sama dengan `ActivityPoller` (throttle 5 dtk, efektif ~6 dtk) dan dipaksa refresh setelah kirim
+  pesan/balasan izin. Kegagalan tidak mengubah status sesi dan tidak menghapus saldo terakhir.
+- **Rotasi action id.** Bila Muse deploy ulang dan id berubah (`404` / `x-nextjs-action-not-found: 1`),
+  `UsageScripts.discoveryScript` memindai resource `/_next/static/**/*.js` yang sudah dimuat di halaman
+  (cache WebView, `credentials: 'omit'`) dengan regex `createServerReference("<id>", …,
+  "fetchSubscriptionAction")`; id baru disimpan di DataStore (`usageActionId`) lalu fetch diulang sekali
+  (cooldown 60 dtk). Karena chunk Settings lazy-loaded, penemuan ulang bergantung pada chunk itu sudah
+  pernah dimuat di profil tersebut; id bawaan tetap dipakai selama belum berubah.
+- **Bukti live:** skrip `fetch`/`read` dan `discovery` (hasil ekstraksi persis dari `UsageScripts`)
+  dieksekusi lewat CDP di WebView nyata → `ok:true` dengan saldo di atas dan discovery mengembalikan id
+  yang sama. Build debug dipasang ulang dengan `adb install -r` (sesi nyata tetap login): chip
+  `⚡ 3.992.955.550 token` muncul di header Chat (baris nama, status "Sesi aktif · muse.ai" tetap utuh)
+  dan di baris akun Beranda, bertahan setelah proses dimulai ulang. Wrapper `window.fetch` sementara di
+  halaman mencatat 3 POST `includeAgreement` dalam 12 dtk (pada `performance.now()` 16,5 dtk; 22,6 dtk;
+  28,1 dtk — jarak 6,1 dan 5,5 dtk) saat panel sesi terbuka; logcat bersih dari `UsagePoller`/crash. Tidak ada mutasi ke akun Muse (tidak mengirim chat,
+  tidak menjawab izin, tidak mengubah pengaturan).
+
 ## 5. Temuan selama implementasi & smoke test (B5)
 
 - **Halaman `muse.ai` kosong di WebView** — WebView dibuat tanpa `LayoutParams` yang tepat sehingga
@@ -132,7 +187,8 @@ debugging dan tidak memuat alat ini.
   Tentang, Panduan Login, sheet Tambah Akun, panel Chat, layar detail grup. Tangkapan layar ada di
   `docs/screens/`.
 - **Verifikasi DOM akun nyata (29 Des 2026)** — lihat §4: login otomatis dari sesi nyata, ekstraksi
-  pratinjau, markup/klik kartu izin (sintetis), dan injeksi komposer (klik dicegat) terverifikasi.
+  pratinjau, saldo token realtime via `fetchSubscriptionAction` (§4.2), markup/klik kartu izin
+  (sintetis), dan injeksi komposer (klik dicegat) terverifikasi.
 - **Belum diverifikasi saat smoke test**: login dengan akun Meta nyata lewat popup/SSO, kartu izin
   nyata yang tertunda sampai klik Allow/Deny benar-benar mengubah halaman, pengiriman pesan chat nyata,
   izin situs/file chooser, dan restart proses (sebagian sudah menyusul pada verifikasi 29 Des 2026 —

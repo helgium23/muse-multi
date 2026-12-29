@@ -203,11 +203,11 @@ object NameSuggester {
 
 /** Text formatting (tokens, relative time, file size). */
 object TokenFormatter {
-    fun format(n: Int?, lang: Lang): String? {
+    fun format(n: Long?, lang: Lang): String? {
         if (n == null) return null
-        val grouped = groupThousands(n.toLong(), if (lang == Lang.EN) ',' else '.')
+        val grouped = groupThousands(n, if (lang == Lang.EN) ',' else '.')
         return if (lang == Lang.EN) {
-            "$grouped ${if (n == 1) "token" else "tokens"}"
+            "$grouped ${if (n == 1L) "token" else "tokens"}"
         } else {
             "$grouped token"
         }

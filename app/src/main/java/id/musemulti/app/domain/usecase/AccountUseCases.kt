@@ -563,7 +563,9 @@ class RefreshActivityUseCase(
             val newState = SessionStates.ACTIVE
             db.accountDao().upsert(
                 acc.copy(
-                    tokens = snapshot.tokens,
+                    // The live chat page exposes no token element, so activity extraction returns
+                    // null there; tokens come from RefreshUsageUseCase and must not be wiped here.
+                    tokens = snapshot.tokens?.toLong() ?: acc.tokens,
                     unreadCount = snapshot.unread.coerceIn(0, 9999),
                     previewText = snapshot.preview?.text,
                     previewAt = snapshot.preview?.at,
@@ -589,6 +591,40 @@ class RefreshActivityUseCase(
                 )
             }
             Unit
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Live token balance (UsagePoller → in-page subscription read)
+// ---------------------------------------------------------------------------
+class RefreshUsageUseCase(
+    private val db: AppDatabase,
+    private val clock: Clock,
+    private val gate: ActionGate,
+) {
+    /**
+     * Stores the token balance read from Muse's subscription endpoint. [UsageSnapshot.tokensLeft]
+     * may legitimately be null when the account has no top-up pool (`topupTotal == 0`), in which
+     * case the token chip is hidden again. A missing account (deleted while the poll was in
+     * flight) yields [AppError.NotFound] so the caller can log it. Unchanged balances are a no-op
+     * so the 5 s poll does not churn the database or re-emit unchanged rows.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    suspend fun invoke(
+        accountId: String,
+        snapshot: id.musemulti.app.session.UsageSnapshot,
+        fetchedAt: Long,
+    ): AppResult<Unit> = gate.withGate {
+        runTx(db) {
+            val acc = db.accountDao().getById(accountId) ?: throw RollbackException(AppError.NotFound)
+            if (acc.tokens == snapshot.tokensLeft) return@runTx Unit
+            db.accountDao().upsert(
+                acc.copy(
+                    tokens = snapshot.tokensLeft,
+                    updatedAt = clock.now(),
+                ),
+            )
         }
     }
 }

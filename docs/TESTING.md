@@ -10,9 +10,9 @@ yang sudah lulus, serta pengujian yang belum diotomatiskan.
 | **L0** — JVM murni | JUnit 4 + Truth + `kotlinx-coroutines-test` | Lulus (bagian dari `:app:testDebugUnitTest` dan `:tools:publish:test`) |
 | **L1** — Android di JVM | Robolectric 4.14.1 (`@Config(sdk = [35])`), Room in-memory, DataStore file sementara, Compose UI test Tersedia | Lulus untuk use case/domain/data/session; **tes Compose UI & ViewModel belum ditulis** |
 | **L2** — Instrumented | Emulator API 35 + WebView nyata, `androidTest` | **Belum ada** (`app/src/androidTest` belum dibuat); `T-INS-01..18` dan `T-CACHE-I-01..04` masih manual/tertunda |
-| **L3** — Manual | Emulator `muse_api35` + akun Muse nyata | Smoke test emulator lulus; update online nyata v1.0.0 → v1.0.1 via GitHub Releases lulus di emulator (29 Des 2026); verifikasi DOM dengan akun Muse nyata (build debug) lulus untuk deteksi login, ekstraksi pratinjau, kontrak skrip izin/komposer — kartu izin nyata & pengiriman chat nyata belum (lihat bagian L3 di bawah) |
+| **L3** — Manual | Emulator `muse_api35` + akun Muse nyata | Smoke test emulator lulus; update online nyata v1.0.0 → v1.0.1 via GitHub Releases lulus di emulator (29 Des 2026); verifikasi DOM dengan akun Muse nyata (build debug) lulus untuk deteksi login, ekstraksi pratinjau, kontrak skrip izin/komposer, dan **saldo token realtime** via `fetchSubscriptionAction` (chip `3.992.955.550 token`, polling ~6 dtk) — kartu izin nyata & pengiriman chat nyata belum (lihat bagian L3 di bawah) |
 
-Jumlah tes otomatis: **356 tes `:app` + 11 tes `:tools:publish` = 367 tes, 0 gagal, 0 error, 0 skip**.
+Jumlah tes otomatis: **383 tes `:app` + 11 tes `:tools:publish` = 394 tes, 0 gagal, 0 error, 0 skip**.
 
 ```powershell
 # semua tes
@@ -33,17 +33,17 @@ dengan `--tests "*T-UND-13*"` / dibaca dari laporan.
 
 ## Daftar kelas tes
 
-### `:app` (356 tes)
+### `:app` (383 tes)
 
 | Tes | Jumlah | Isi |
 |---|---:|---|
-| `core.TextingTest` (L0) | 30 | `T-VAL-01..16`, `T-I18N-01..12`, monogram, `cleanText`, `Lang`, `FileSizeFormatter`, `TokenFormatter`, `RelativeTimeFormatter` |
-| `data.prefs.PreferencesRepositoryTest` (L1) | 9 | `T-PREF-01..08`, `T-PREF-10` (default, persist, restart, nilai rusak/tidak valid, `Lang`, konkurensi, fallback) |
+| `core.TextingTest` (L0) | 31 | `T-VAL-01..16`, `T-I18N-01..12`, monogram, `cleanText`, `Lang`, `FileSizeFormatter`, `TokenFormatter` (termasuk Long miliaran), `RelativeTimeFormatter` |
+| `data.prefs.PreferencesRepositoryTest` (L1) | 10 | `T-PREF-01..08`, `T-PREF-10` (default, persist, restart, nilai rusak/tidak valid, `Lang`, konkurensi, fallback) + roundtrip internal `usageActionId` lintas restart tanpa mengubah `AppPreferences` |
 | `data.PurgeExecutorTest` (L1) | 13 | `T-PUR-01..13` (cold start, urutan, kegagalan terisolasi + `StartupGate`, retry, undo membatalkan purge, `needsAttention`, serialisasi, `CancelNewAccount`) |
 | `domain.AccountUseCasesTest` (L1) | 23 | `T-ACC-01..21`, `T-ACC-28`, `T-ACC-29`, immutability quick-login |
-| `domain.DomainPureTest` (L0/L1) | 23 | `T-ACC-22..24`, `T-ACC-25`, `T-ACC-27`, `T-GRP-21..24`, `T-SEL-01..08`, `T-SEL-10`, preview/accountRow/permissionSummary, `GroupDraftStore`, `LoginSessionRegistry`, `SessionState.from`, izin paling awal |
+| `domain.DomainPureTest` (L0/L1) | 24 | `T-ACC-22..24`, `T-ACC-25`, `T-ACC-27`, `T-GRP-21..24` (termasuk penjumlahan token Long > `Int.MAX_VALUE`), `T-SEL-01..08`, `T-SEL-10`, preview/accountRow/permissionSummary, `GroupDraftStore`, `LoginSessionRegistry`, `SessionState.from`, izin paling awal |
 | `domain.GroupAndActionsTest` (L1) | 48 | `T-ACC-30..46`, `T-GRP-01..20`, `T-UND-01..10` (+ rollback nama grup sudah dipakai saat undo) |
-| `domain.RefreshAndObserveTest` (L1) | 14 | `T-EXT-13..17`, `T-ACC-25..27`, `T-GRP-21/22/24`, `ObserveHome` (emisi, filter, `distinctUntilChanged`), `ObserveGroupDetail`, `ObservePickCandidates`, `ObserveChat`, `AppInfoProvider` (`T-INFO-01`) |
+| `domain.RefreshAndObserveTest` (L1) | 17 | `T-EXT-13..17` (`tokens:null` mempertahankan saldo), `T-TOK-22..24` (`RefreshUsage`: simpan saldo miliaran, no-op saat sama, pool kosong → `null`, akun hilang), `T-ACC-25..27`, `T-GRP-21/22/24`, `ObserveHome` (emisi, filter, `distinctUntilChanged`), `ObserveGroupDetail`, `ObservePickCandidates`, `ObserveChat`, `AppInfoProvider` (`T-INFO-01`) |
 | `domain.lock.PinHasherLockPolicyTest` (L0) | 10 | `T-LOCK-03/04/08/09` + vektor PBKDF2 & `LockPolicy` |
 | `domain.lock.AppLockManagerTest` (L1) | 17 | `T-LOCK-01..14` + `NeedsSetup`, disable membersihkan backgroundedAt |
 | `domain.undo.UndoManagerAndFlowsTest` (L1) | 9 | `T-UND-11..18`: manager baru tanpa offer, undo toggle pin (termasuk `null` & akun hilang), undo pindah, undo buat grup, undo tambah anggota, undo hapus grup, exception `finish`/finalize, balapan timer vs undo di batas TTL, serialisasi `offer`/`undo` konkuren |
@@ -53,6 +53,8 @@ dengan `--tests "*T-UND-13*"` / dibaca dari laporan.
 | `session.NavigationPolicyTest` (L0) | 21 | `T-NAV-01..20` |
 | `session.PermissionResponderChatTest` (L1) | 18 | `T-PERM-01..11`, `T-CHAT-01..05`, pemetaan error bridge, double-tap chat in-flight |
 | `session.ScriptsAndPollerTest` (L0) | 14 | `JsResults.unwrap`, `T-PERM-09` (bagian skrip), escaping skrip chat, versi/selector `MuseScripts`, `ActivityPoller` (sesi tidak tersedia, ekstraksi+parse+persist, throttle 5 dtk, retry 1500 ms, stale setelah 3 gagal, refresh false) |
+| `session.UsagePayloadTest` (L0) | 9 | `T-TOK-01..09`: payload langganan live → 25× unit top-up (Long > `Int.MAX_VALUE`), state/pending/error/temuan action id, validasi top-up (nol, clamp, negatif, string, pecahan, batas 1e12), validasi id hex 40–64, kontrak skrip fetch/read/discovery |
+| `session.UsagePollerTest` (L0) | 12 | `T-TOK-10..21`: poll slot in-page (150 ms) → parse → persist, throttle 5 dtk + force + cache, kegagalan mempertahankan snapshot & log aman, pemetaan error/timeout, penemuan ulang action id + retry + cooldown 60 dtk, serialisasi mutex, `UsageActionIdStore` |
 | `testutil.RobolectricSmokeTest` (L1) | 1 | Probe Robolectric SDK 35 + Room in-memory |
 | `update.CrossImplManifestFixtureTest` (L0) | 2 | `T-PUB-07` sisi aplikasi: fixture buatan CLI lolos `ManifestVerifier`; tamper/ kunci lain/di luar allowlist ditolak |
 | `update.Ed25519VerifierTest` (L0) | 3 | `T-UPD-MAN-15` + vektor RFC 8032 1–3 & roundtrip |
@@ -98,6 +100,10 @@ dengan `--tests "*T-UND-13*"` / dibaca dari laporan.
   - `ClearCacheUseCase`: single-flight untuk dua panggilan bersamaan.
   - `SessionWebController`: `LayoutParams(MATCH_PARENT, MATCH_PARENT)` pada WebView + menunda `load()`
     sampai ukuran > 0 (memperbaiki halaman muse.ai kosong di emulator).
+  - Token Muse melebihi `Int.MAX_VALUE` (3,99 miliar) → `tokens` menjadi `Long?` dari Room sampai
+    `TokenFormatter`/`TokenChip`/`GroupSummary.totalTokens`; `RefreshActivityUseCase` tidak lagi
+    menghapus saldo saat snapshot DOM live ber-`tokens: null`; `RefreshUsageUseCase` hanya menulis
+    saat saldo berubah.
 
 ## Fixture lintas implementasi (`T-PUB-07`)
 
@@ -199,9 +205,20 @@ rilis tidak mengaktifkan remote debugging.
 2. **Ekstraksi aktivitas** — `extractScript` live mengembalikan `schema: 1, loggedIn: true, tokens: null,
    unread: 0, permission: null, preview: {text (107 karakter), at}` dari `.sr-only` terakhir di
    `[aria-label="Chat messages"]`. Setelah sesi dibuka, `ActivityPoller` memperbarui Room:
-   `previewText`, `previewAt`, `activityFetchedAt` terisi; `tokens` tetap `NULL` dan tidak ada baris
-   `pending_permissions` (tidak ada kartu izin di DOM). `identityScript` mengembalikan nama/email kosong
-   → nama akun tetap fallback "Muse".
+   `previewText`, `previewAt`, `activityFetchedAt` terisi; tidak ada baris `pending_permissions`
+   (tidak ada kartu izin di DOM). `identityScript` mengembalikan nama/email kosong → nama akun tetap
+   fallback "Muse". Halaman chat tidak memuat saldo token; saldo diisi lewat langkah 2b.
+2b. **Saldo token realtime** — server action `fetchSubscriptionAction` (Settings → General) direkam:
+    `POST /` dengan `accept: text/x-component`, `next-action: 40c985ea28ddf1a46e03882544f090568fddef8571`,
+    `content-type: text/plain;charset=UTF-8`, body `[{"includeAgreement":true}]`; respons 787 byte
+    `text/x-component` berisi `1:{"success":true,"subscription":{…"topupBalance":159718222,
+    "topupTotal":160000000,"usage":{"percentUsed":29,…}}}`. `UsageScripts` (`fetch`/`read`/`discovery`)
+    diekstrak persis dari kode Kotlin dan dijalankan lewat CDP di WebView nyata: fetch → `ok:true`
+    dengan saldo; discovery → menemukan id yang sama. Setelah `adb install -r` build debug (sesi nyata
+    tetap login, `tokens` awal `NULL`) dan panel sesi dibuka: chip `⚡ 3.992.955.550 token`
+    (`159718222 × 25`) tampil di header Chat dan baris akun Beranda, bertahan setelah proses dimulai
+    ulang. Wrapper `fetch` sementara di halaman mencatat 3 POST saldo dalam 12 dtk (jarak 6,1 dan 5,5 dtk)
+    tanpa error `UsagePoller` di logcat; tidak ada mutasi ke akun Muse.
 3. **Kontrak skrip izin (kartu sintetis)** — karena tidak ada approval nyata yang tertunda, skrip
    `PermissionScripts.build` (ALLOW/DENY) dan `extractScript` dijalankan di konteks JS WebView terhadap
    kartu sintetis `[data-testid="hatch-inline-approval-card"]` (atribut & label dari bundle JS live):
@@ -219,8 +236,8 @@ rilis tidak mengaktifkan remote debugging.
    (data & profil WebView dipertahankan), proses dihentikan lalu diluncurkan ulang: Beranda langsung
    menampilkan akun `ACTIVE` dengan pratinjau tersimpan; ChatScreen membuka sesi tanpa login ulang dan
    `ActivityPoller` memperbarui `previewAt` dari halaman live.
-6. Semua tes JVM dijalankan ulang setelah perubahan: **356 tes `:app` + 11 tes `:tools:publish` lulus,
-   0 gagal**.
+6. Semua tes JVM dijalankan ulang setelah perubahan: **383 tes `:app` + 11 tes `:tools:publish` lulus,
+   0 gagal, 0 error, 0 skip**.
 
 Temuan markup lengkap ada di `docs/SPIKE-REPORT.md` §4.1. Catatan: emulator kini berisi build debug
 dengan satu akun Muse nyata yang login (data akun ada di perangkat, tidak pernah masuk repo/chat).

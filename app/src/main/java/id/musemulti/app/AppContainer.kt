@@ -36,6 +36,7 @@ import id.musemulti.app.domain.usecase.ObserveHomeUseCase
 import id.musemulti.app.domain.usecase.ObservePickCandidatesUseCase
 import id.musemulti.app.domain.usecase.OpenSessionUseCase
 import id.musemulti.app.domain.usecase.RefreshActivityUseCase
+import id.musemulti.app.domain.usecase.RefreshUsageUseCase
 import id.musemulti.app.domain.usecase.SetAutoCheckUpdateUseCase
 import id.musemulti.app.domain.usecase.SetAutoLockTimeoutUseCase
 import id.musemulti.app.domain.usecase.SetDarkThemeUseCase
@@ -46,6 +47,7 @@ import id.musemulti.app.domain.usecase.UpdateAccountUseCase
 import id.musemulti.app.session.InMemoryProfileSessionTracker
 import id.musemulti.app.session.ProfileEngine
 import id.musemulti.app.session.ProfileSessionTracker
+import id.musemulti.app.session.UsageActionIdStore
 import id.musemulti.app.session.WebViewProfileEngine
 import id.musemulti.app.session.WebViewSessionBridge
 import id.musemulti.app.update.AndroidApkInstaller
@@ -112,6 +114,11 @@ class AppContainer(context: Context) {
     val observePickCandidates = ObservePickCandidatesUseCase(db)
     val observeChat = ObserveChatUseCase(db)
     val refreshActivity = RefreshActivityUseCase(db, clock, gate)
+    val refreshUsage = RefreshUsageUseCase(db, clock, gate)
+    val usageActionIdStore = UsageActionIdStore(
+        read = { prefs.usageActionId() },
+        write = { prefs.setUsageActionId(it) },
+    )
     val deleteAccounts = DeleteAccountsUseCase(db, clock, gate, undoManager, purgeExecutor)
     val togglePin = TogglePinForSelectionUseCase(db, clock, gate, undoManager)
     val moveAccounts = MoveAccountsToGroupUseCase(db, clock, gate, undoManager)

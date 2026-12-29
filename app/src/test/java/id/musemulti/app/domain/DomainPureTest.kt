@@ -24,7 +24,7 @@ class DomainPureTest {
         order: Int = 0,
         pin: Int? = null,
         state: String = SessionStates.ACTIVE,
-        tokens: Int? = null,
+        tokens: Long? = null,
         unread: Int = 0,
         label: String? = null,
         preview: String? = null,
@@ -330,6 +330,19 @@ class DomainPureTest {
         // Token plural formatting in the row helper (ID vs EN).
         assertThat(ToastTemplates.groupInfoLine(3, 480, Lang.ID)).isEqualTo("Grup · 3 akun · 480 token")
         assertThat(ToastTemplates.groupInfoLine(3, 480, Lang.EN)).isEqualTo("Group · 3 accounts · 480 tokens")
+    }
+
+    @Test
+    fun `T-GRP-22b group summary sums Long balances beyond Int range`() {
+        val members = listOf(
+            acc("m1", name = "A", tokens = 3_992_955_550L, unread = 0),
+            acc("m2", name = "B", tokens = 4_000_000_000L, unread = 0),
+            acc("m3", name = "C", tokens = null, unread = 0),
+        )
+        val s = Projections.groupSummary(group("g", "Tim"), members, emptyMap(), Lang.ID, now)
+        assertThat(s.totalTokens).isEqualTo(7_992_955_550L)
+        assertThat(s.tokenAccountCount).isEqualTo(2)
+        assertThat(s.memberCount).isEqualTo(3)
     }
 
     @Test

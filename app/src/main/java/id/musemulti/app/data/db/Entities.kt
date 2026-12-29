@@ -21,7 +21,8 @@ data class AccountEntity(
     val avatarKey: String = "indigo",
     val profileName: String,
     val sessionState: String = SessionStates.PENDING_LOGIN,
-    val tokens: Int? = null,
+    /** Tokens left in the account's top-up pool (Muse: `25 * topupBalance`); null = unknown/hidden. */
+    val tokens: Long? = null,
     val unreadCount: Int = 0,
     val isNew: Boolean = false,
     val previewText: String? = null,

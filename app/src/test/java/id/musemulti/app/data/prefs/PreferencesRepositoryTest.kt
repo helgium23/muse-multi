@@ -322,4 +322,25 @@ class PreferencesRepositoryTest {
             env.close()
         }
     }
+
+    @Test
+    fun `internal usageActionId roundtrips across restart without changing AppPreferences equality`(): Unit = runBlocking {
+        val env = newEnv()
+        try {
+            val before = env.repo.current()
+            assertThat(env.repo.usageActionId()).isNull()
+            val id = "0123456789abcdef0123456789abcdef01234567"
+            env.repo.setUsageActionId(id)
+            assertThat(env.repo.usageActionId()).isEqualTo(id)
+            // Internal key is not part of AppPreferences and does not alter the settings model.
+            assertThat(env.repo.current()).isEqualTo(before)
+
+            env.restart()
+            assertThat(env.repo.usageActionId()).isEqualTo(id)
+            env.repo.setUsageActionId("b".repeat(40))
+            assertThat(env.repo.usageActionId()).isEqualTo("b".repeat(40))
+        } finally {
+            env.close()
+        }
+    }
 }

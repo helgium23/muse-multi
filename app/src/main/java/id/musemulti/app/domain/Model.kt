@@ -107,7 +107,7 @@ data class GroupSummary(
     val name: String,
     val members: List<AccountEntity>,
     val memberCount: Int,
-    val totalTokens: Int?,
+    val totalTokens: Long?,
     val tokenAccountCount: Int,
     val unreadTotal: Int,
     val hasPendingPermission: Boolean,

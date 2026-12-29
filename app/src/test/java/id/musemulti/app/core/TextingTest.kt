@@ -220,6 +220,20 @@ class TextingTest {
     }
 
     @Test
+    fun `T-I18N-03b token formatter handles Long balances above Int range`() {
+        // Muse top-up balances are 25 * units: 159,718,222 units = 29% used of 4B → 3.99B left.
+        assertThat(TokenFormatter.format(3_992_955_550L, Lang.ID)).isEqualTo("3.992.955.550 token")
+        assertThat(TokenFormatter.format(3_992_955_550L, Lang.EN)).isEqualTo("3,992,955,550 tokens")
+        assertThat(TokenFormatter.format(Int.MAX_VALUE.toLong() + 1L, Lang.ID)).isEqualTo("2.147.483.648 token")
+        assertThat(TokenFormatter.format(4_000_000_000L, Lang.EN)).isEqualTo("4,000,000,000 tokens")
+        assertThat(TokenFormatter.format(1_000_000_000_000L, Lang.ID)).isEqualTo("1.000.000.000.000 token")
+        assertThat(ToastTemplates.groupInfoLine(2, 3_992_955_550L, Lang.ID))
+            .isEqualTo("Grup · 2 akun · 3.992.955.550 token")
+        assertThat(ToastTemplates.groupInfoLine(1, 4_000_000_000L, Lang.EN))
+            .isEqualTo("Group · 1 account · 4,000,000,000 tokens")
+    }
+
+    @Test
     fun `T-I18N-05 plural labels and group summary`() {
         assertThat(ToastTemplates.ofAccounts(0, Lang.ID)).isEqualTo("0 akun")
         assertThat(ToastTemplates.ofAccounts(1, Lang.ID)).isEqualTo("1 akun")

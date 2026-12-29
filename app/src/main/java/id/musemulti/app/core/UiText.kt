@@ -69,7 +69,7 @@ object ToastTemplates {
 
     fun newCount(n: Int, lang: Lang): String = if (lang == Lang.EN) "$n new" else "$n baru"
 
-    fun groupInfoLine(memberCount: Int, tokens: Int?, lang: Lang): String {
+    fun groupInfoLine(memberCount: Int, tokens: Long?, lang: Lang): String {
         val base = if (lang == Lang.EN) {
             "Group · $memberCount ${if (memberCount == 1) "account" else "accounts"}"
         } else {

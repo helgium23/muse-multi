@@ -13,6 +13,7 @@ import id.musemulti.app.domain.usecase.SetShowCirclesUseCase
 import id.musemulti.app.session.ActivitySnapshot
 import id.musemulti.app.session.PermissionPayload
 import id.musemulti.app.session.PreviewPayload
+import id.musemulti.app.session.UsageSnapshot
 import id.musemulti.app.testutil.L1Env
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
@@ -294,16 +295,18 @@ class RefreshAndObserveTest {
     }
 
     @Test
-    fun `RefreshActivity clamps unread stores null tokens and empty preview`(): Unit = runBlocking {
+    fun `RefreshActivity clamps unread keeps tokens when snapshot has none and clears empty preview`(): Unit = runBlocking {
         val env = newEnv()
         try {
             env.seedAccount("a", name = "Studio", order = 0, tokens = 480, unread = 5, preview = "Lama", previewAt = 1_000L, activityFetchedAt = 10L)
             env.refreshActivity.invoke("a", snap(tokens = null, unread = 99_999, permission = null, preview = null), 20L).ok()
             var row = env.db.accountDao().getById("a")!!
-            assertThat(row.tokens).isNull()
+            // Live chat page has no token element: tokens come from RefreshUsageUseCase and must survive.
+            assertThat(row.tokens).isEqualTo(480)
             assertThat(row.unreadCount).isEqualTo(9999)
             assertThat(row.previewText).isNull()
             assertThat(row.previewAt).isNull()
+            // A legacy/fixture DOM token element still overrides the stored balance.
             env.refreshActivity.invoke("a", snap(tokens = 0, unread = -5, permission = null, preview = null), 30L).ok()
             row = env.db.accountDao().getById("a")!!
             assertThat(row.tokens).isEqualTo(0)
@@ -606,6 +609,79 @@ class RefreshAndObserveTest {
                 assertThat(cleared.permissions).isEmpty()
                 cancelAndIgnoreRemainingEvents()
             }
+        } finally {
+            env.close()
+        }
+    }
+
+    // =================================================================== RefreshUsageUseCase
+    @Test
+    fun `T-TOK-22 RefreshUsage persists billion-scale token balances and survives activity refreshes`(): Unit = runBlocking {
+        val env = newEnv()
+        try {
+            env.clock.now = 50_000L
+            env.seedAccount("a", name = "Studio", order = 0, tokens = null)
+            val snapshot = UsageSnapshot(tokensLeft = 3_992_955_550L, tokensTotal = 4_000_000_000L)
+            val res = env.refreshUsage.invoke("a", snapshot, fetchedAt = 60_000L)
+            assertThat(res).isEqualTo(AppResult.Success(Unit))
+            val row = env.db.accountDao().getById("a")!!
+            assertThat(row.tokens).isEqualTo(3_992_955_550L)
+            assertThat(row.updatedAt).isEqualTo(50_000L)
+            // Usage refresh must not touch identity, placement, session state or activity fields.
+            assertThat(row.name).isEqualTo("Studio")
+            assertThat(row.orderIndex).isEqualTo(0)
+            assertThat(row.sessionState).isEqualTo(SessionStates.ACTIVE)
+            assertThat(row.unreadCount).isEqualTo(0)
+            assertThat(row.activityFetchedAt).isNull()
+
+            // A subsequent live activity snapshot (which has no DOM token element) keeps the balance.
+            env.refreshActivity.invoke("a", snap(tokens = null, unread = 3, permission = null, preview = null), 61_000L).ok()
+            assertThat(env.db.accountDao().getById("a")!!.tokens).isEqualTo(3_992_955_550L)
+        } finally {
+            env.close()
+        }
+    }
+
+    @Test
+    fun `T-TOK-23 RefreshUsage updates changed balances, skips unchanged writes and clears on empty pool`(): Unit = runBlocking {
+        val env = newEnv()
+        try {
+            env.clock.now = 100_000L
+            env.seedAccount("a", name = "Studio", order = 0, tokens = 480)
+            // Same balance: no-op (seed set updatedAt = 100_000, clock has moved on to 150_000).
+            env.clock.now = 150_000L
+            assertThat(env.refreshUsage.invoke("a", UsageSnapshot(480L, 1_000L), 200_000L)).isEqualTo(AppResult.Success(Unit))
+            assertThat(env.db.accountDao().getById("a")!!.updatedAt).isEqualTo(100_000L)
+
+            // Changed balance: written together with updatedAt.
+            env.clock.now = 101_000L
+            assertThat(env.refreshUsage.invoke("a", UsageSnapshot(3_992_955_550L, 4_000_000_000L), 201_000L))
+                .isEqualTo(AppResult.Success(Unit))
+            val changed = env.db.accountDao().getById("a")!!
+            assertThat(changed.tokens).isEqualTo(3_992_955_550L)
+            assertThat(changed.updatedAt).isEqualTo(101_000L)
+
+            // No top-up pool (topupTotal == 0 → tokensLeft null): hides the chip again.
+            assertThat(env.refreshUsage.invoke("a", UsageSnapshot(null, null), 202_000L)).isEqualTo(AppResult.Success(Unit))
+            assertThat(env.db.accountDao().getById("a")!!.tokens).isNull()
+        } finally {
+            env.close()
+        }
+    }
+
+    @Test
+    fun `T-TOK-24 RefreshUsage reports NotFound for a deleted account and leaves other accounts untouched`(): Unit = runBlocking {
+        val env = newEnv()
+        try {
+            env.seedAccount("a", name = "A", order = 0, tokens = 100)
+            env.seedAccount("b", name = "B", order = 1, tokens = 200)
+            val missing = env.refreshUsage.invoke("missing", UsageSnapshot(1_000L, 2_000L), 1L)
+            assertThat(missing).isEqualTo(AppResult.Failure(AppError.NotFound))
+            assertThat(env.db.accountDao().getById("a")!!.tokens).isEqualTo(100)
+            assertThat(env.db.accountDao().getById("b")!!.tokens).isEqualTo(200)
+            env.refreshUsage.invoke("b", UsageSnapshot(2_500L, 4_000L), 2L)
+            assertThat(env.db.accountDao().getById("a")!!.tokens).isEqualTo(100)
+            assertThat(env.db.accountDao().getById("b")!!.tokens).isEqualTo(2_500L)
         } finally {
             env.close()
         }

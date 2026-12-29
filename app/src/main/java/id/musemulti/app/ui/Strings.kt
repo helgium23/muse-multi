@@ -166,7 +166,7 @@ class MuseStrings(val lang: Lang) {
     val sessionReload get() = t("Muat ulang halaman", "Reload page")
 
     // ---------------------------------------------------------------- Group
-    fun groupInfo(memberCount: Int, tokens: Int?, langCode: Lang = lang) = ToastTemplates.groupInfoLine(memberCount, tokens, langCode)
+    fun groupInfo(memberCount: Int, tokens: Long?, langCode: Lang = lang) = ToastTemplates.groupInfoLine(memberCount, tokens, langCode)
     val groupInfoNote get() = t("Anggota grup tidak muncul di Beranda.", "Group members don't appear on Home.")
     val addMember get() = t("Tambah Anggota", "Add Member")
     val totalTokensTitle get() = t("Total sisa token", "Total tokens left")

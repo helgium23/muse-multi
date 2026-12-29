@@ -28,6 +28,12 @@ dengan manifest bertanda tangan Ed25519.
   tambah anggota, dan hapus grup; aksi dipanggil lewat `ActionGate` agar konsisten.
 - **Izin tertunda & obrolan** — kartu izin Muse dapat dijawab Izinkan/Tolak dari aplikasi (skrip halaman
   yang dibatasi selector + validasi id), panel obrolan memuat `muse.ai` dengan mode `INJECT`.
+- **Saldo token realtime** — chip token (mis. `⚡ 3.992.955.550 token`) tampil di header Chat, Beranda,
+  dan ringkasan Grup. Saldo dibaca dari server action langganan Muse (`fetchSubscriptionAction`) lewat
+  `fetch` same-origin di WebView sesi yang sedang terlihat (cookie tidak pernah disalin keluar), dikonversi
+  `25 × unit top-up`, diperbarui tiap ~5–6 dtk selama panel sesi terbuka dan dipaksa segar setelah kirim
+  pesan/balasan izin; nilai terakhir tetap tersimpan saat panel ditutup atau permintaan gagal. Bila Muse
+  deploy ulang dan action id berubah, id baru dicari dari chunk JS yang sudah dimuat.
 - **Pengaturan** — tampilkan lingkaran, tema gelap, bahasa Indonesia/English, cek pembaruan otomatis
   (maks. 1×/24 jam), bersihkan cache (tanpa menyentuh cookie/sesi dan APK di `cacheDir/updates/`),
   ganti nama akun, Kunci Aplikasi (PIN 6 digit + biometrik opsional, timeout {0, 60, 300, 900} detik).
@@ -75,7 +81,7 @@ MockWebServer staging). Release build mematikan flag tersebut.
 .\gradlew.bat :tools:publish:test --tests "id.musemulti.publish.PublisherTest"
 ```
 
-Status terakhir: **356 tes `:app` + 11 tes `:tools:publish` lulus, 0 gagal**. Rincian per kelas,
+Status terakhir: **383 tes `:app` + 11 tes `:tools:publish` = 394 tes lulus, 0 gagal**. Rincian per kelas,
 pemetaan ID tes ke `PLAN-BACKEND.md`, batasan, dan rencana L2/L3 ada di [`docs/TESTING.md`](docs/TESTING.md).
 
 Belum ada `androidTest` (L2 instrumented) maupun tes Compose UI otomatis; pengujian emulator saat ini
@@ -119,7 +125,9 @@ PLAN.md, PLAN-BACKEND.md     Spesifikasi desain & backend (sumber kebenaran)
   mengatur WebView utama + popup, kebijakan navigasi (`NavigationPolicy`), UA Chrome mobile (tanpa `; wv`),
   izin situs, file chooser, dan penerusan unduhan situs ke browser eksternal. `SessionStateDetector`
   (state machine login) dan `ActivityPoller` mengekstrak aktivitas lewat skrip versi
-  (`MuseSelectors.VERSION`).
+  (`MuseSelectors.VERSION`). `UsagePoller` + `UsageScripts` + `UsagePayloadParser` membaca saldo token
+  dari server action `fetchSubscriptionAction` di WebView yang sama, `RefreshUsageUseCase` menyimpannya
+  sebagai `Long?`, dan `UsageActionIdStore` menyimpan id hasil penemuan ulang saat Muse deploy ulang.
 - **Pembersihan** — `PurgeExecutor` menghapus profil lewat `ProfileStore.deleteProfile`; profil yang masih
   terpakai di proses ini ditahan di `pending_purges` dan dicoba lagi saat cold start berikutnya.
 - **Updater** — `ManifestFetcher` (HTTPS saja, host allowlist, redirect manual maks. 3, batas 24 KB) →
@@ -179,8 +187,8 @@ di build debug.
 |---|---|
 | B0 Spyke & persiapan emulator | Selesai untuk emulator (`muse_api35`, WebView 124.0.6367.219, `MULTI_PROFILE` didukung); DOM `muse.ai` nyata terverifikasi 29 Des 2026 untuk shell "hatch" → selector v2 (lihat `docs/SPIKE-REPORT.md` §4) |
 | B1–B5 | Selesai: scaffold, backend, engine sesi, updater, UI lengkap; build & smoke test emulator lulus |
-| B6 Tes L0/L1 + tool publish | Selesai: 367 tes lulus; L2 instrumented, tes Compose UI, `T-PERF-01` belum |
-| B7 Rilis | Sebagian: repo GitHub publik <https://github.com/helgium23/muse-multi>, keystore rilis + kunci update (folder `kunci/`), signingConfig, URL & kunci publik update, skrip rilis, GitHub Releases (v1.0.0 baseline, v1.0.1, v1.0.2), update online v1.0.0 → v1.0.1 terbukti di emulator (cek otomatis, unduh, verifikasi, izin, pasang), dan DOM akun Muse nyata terverifikasi (deteksi login, ekstraksi pratinjau, kontrak skrip izin/komposer). Belum: kartu izin nyata & pengiriman chat nyata sampai tuntas, login Meta popup/SSO, staging OEM, L2 instrumented |
+| B6 Tes L0/L1 + tool publish | Selesai: 394 tes lulus (383 `:app` + 11 `:tools:publish`); L2 instrumented, tes Compose UI, `T-PERF-01` belum |
+| B7 Rilis | Sebagian: repo GitHub publik <https://github.com/helgium23/muse-multi>, keystore rilis + kunci update (folder `kunci/`), signingConfig, URL & kunci publik update, skrip rilis, GitHub Releases (v1.0.0 baseline, v1.0.1, v1.0.2), update online v1.0.0 → v1.0.1 terbukti di emulator (cek otomatis, unduh, verifikasi, izin, pasang), dan DOM akun Muse nyata terverifikasi (deteksi login, ekstraksi pratinjau, saldo token realtime, kontrak skrip izin/komposer). Belum: kartu izin nyata & pengiriman chat nyata sampai tuntas, login Meta popup/SSO, staging OEM, L2 instrumented |
 
 Riwayat git ada di branch `main` (repo publik di atas); folder `kunci/` dan `dist/` tidak di-commit.
 
