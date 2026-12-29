@@ -142,10 +142,13 @@ Repo publik: **https://github.com/helgium23/muse-multi**. Aplikasi terpasang men
 `https://github.com/helgium23/muse-multi/releases/latest/download/update.json`; APK diunduh dari
 `https://github.com/helgium23/muse-multi/releases/download/v<versi>/app-release.apk`.
 
-Status 29 Des 2026: rilis **v1.0.0** (baseline, versionCode 1) dan **v1.0.1** (versionCode 2, dibuat
-dengan `scripts/release.ps1`) sudah terbit. Update online v1.0.0 → v1.0.1 sudah diverifikasi end-to-end
-di emulator `muse_api35` (cek otomatis, unduh, verifikasi SHA-256, izin pemasangan, pasang) — detail di
-`docs/TESTING.md`.
+Status 29 Des 2026: rilis **v1.0.0** (baseline, versionCode 1), **v1.0.1** (versionCode 2), dan
+**v1.0.2** (versionCode 3, selector & skrip disesuaikan dengan DOM `muse.ai` nyata / v2) sudah terbit
+lewat `scripts/release.ps1`. Update online v1.0.0 → v1.0.1 sudah diverifikasi end-to-end di emulator
+`muse_api35` (cek otomatis, unduh, verifikasi SHA-256, izin pemasangan, pasang) — detail di
+`docs/TESTING.md`. Untuk v1.0.2, aset rilis dan `update.json` di URL `latest` sudah dicek cocok dengan
+arsip lokal (`dist/v1.0.2/`), tetapi pemasangan update daring v1.0.1 → v1.0.2 belum diulang di emulator
+karena emulator dipertahankan memakai build debug berisi sesi Muse nyata untuk verifikasi DOM.
 
 ### 5.1 Rilis cepat dengan `scripts/release.ps1`
 

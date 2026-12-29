@@ -177,10 +177,10 @@ di build debug.
 
 | Tahap | Status |
 |---|---|
-| B0 Spyke & persiapan emulator | Selesai untuk emulator (`muse_api35`, WebView 124.0.6367.219, `MULTI_PROFILE` didukung); verifikasi DOM nyata belum (lihat `docs/SPIKE-REPORT.md`) |
+| B0 Spyke & persiapan emulator | Selesai untuk emulator (`muse_api35`, WebView 124.0.6367.219, `MULTI_PROFILE` didukung); DOM `muse.ai` nyata terverifikasi 29 Des 2026 untuk shell "hatch" → selector v2 (lihat `docs/SPIKE-REPORT.md` §4) |
 | B1–B5 | Selesai: scaffold, backend, engine sesi, updater, UI lengkap; build & smoke test emulator lulus |
 | B6 Tes L0/L1 + tool publish | Selesai: 367 tes lulus; L2 instrumented, tes Compose UI, `T-PERF-01` belum |
-| B7 Rilis | Sebagian: repo GitHub publik <https://github.com/helgium23/muse-multi>, keystore rilis + kunci update (folder `kunci/`), signingConfig, URL & kunci publik update, skrip rilis, GitHub Releases (v1.0.0 baseline + v1.0.1), dan update online v1.0.0 → v1.0.1 terbukti di emulator (cek otomatis, unduh, verifikasi, izin, pasang). Belum: checklist L3/M1–M24 dengan akun Muse nyata, staging OEM, L2 instrumented |
+| B7 Rilis | Sebagian: repo GitHub publik <https://github.com/helgium23/muse-multi>, keystore rilis + kunci update (folder `kunci/`), signingConfig, URL & kunci publik update, skrip rilis, GitHub Releases (v1.0.0 baseline, v1.0.1, v1.0.2), update online v1.0.0 → v1.0.1 terbukti di emulator (cek otomatis, unduh, verifikasi, izin, pasang), dan DOM akun Muse nyata terverifikasi (deteksi login, ekstraksi pratinjau, kontrak skrip izin/komposer). Belum: kartu izin nyata & pengiriman chat nyata sampai tuntas, login Meta popup/SSO, staging OEM, L2 instrumented |
 
 Riwayat git ada di branch `main` (repo publik di atas); folder `kunci/` dan `dist/` tidak di-commit.
 

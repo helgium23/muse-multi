@@ -1,8 +1,9 @@
 # Laporan Spike B0 — Muse Multi
 
 Tanggal verifikasi: **29 Desember 2026**. Lingkup: memastikan platform, WebView, dan keputusan teknis
-sebelum implementasi (`PLAN-BACKEND.md` milestone B0). Dokumen ini mencatat apa yang **sudah terbukti**
-di emulator target dan apa yang **belum** dapat diverifikasi tanpa akun Muse (Meta) nyata.
+sebelum implementasi (`PLAN-BACKEND.md` milestone B0), lalu memverifikasi asumsi DOM terhadap halaman
+`muse.ai` nyata dengan akun Muse (Meta) yang login manual di emulator. Dokumen ini mencatat apa yang
+**sudah terbukti**, apa yang **belum**, dan temuan pentingnya.
 
 ## 1. Lingkungan yang terverifikasi
 
@@ -33,8 +34,11 @@ emulator -list-avds  ->  muse_api35
 
 - Perangkat/WebView yang tidak mendukung `MULTI_PROFILE` ditangani sebagai layar
   `EngineSupport.Unsupported` ("Perbarui Android System WebView") — bukan fallback berbagi cookie.
-- Perilaku halaman `muse.ai` yang sebenarnya (DOM terautentikasi, popup login Meta, kartu izin, chat)
-  **belum diverifikasi**; selector dan skrip bersifat heuristik versi 1 (lihat §4).
+- Perilaku halaman `muse.ai` nyata sudah diverifikasi pada 29 Des 2026 untuk shell aplikasi **"hatch"**
+  (deteksi login, ekstraksi aktivitas, markup kartu persetujuan, komposer chat); selector dan skrip
+  dinaikkan ke **v2** (`MuseSelectors.VERSION = 2`). Yang masih perlu diuji dengan kejadian nyata:
+  kartu persetujuan yang benar-benar tertunda, pengiriman pesan chat sungguhan, popup login Meta/SSO,
+  serta izin situs/file chooser/unduhan nyata (lihat §4).
 
 **Tidak dilanjutkan:** GeckoView (ukuran APK besar, ekosistem profil/login tidak sesuai kebutuhan,
 tidak diperlukan karena WebView target mendukung isolasi profil).
@@ -44,45 +48,71 @@ tidak diperlukan karena WebView target mendukung isolasi profil).
 | Keputusan | Pilihan final | Alasan / implementasi |
 |---|---|---|
 | Mesin WebView | **Android System WebView** + `androidx.webkit:webkit:1.13.0` | `ProfileStore`/`WebViewCompat.setProfile` (isolasi per akun), `MULTI_PROFILE`, `DELETE_BROWSING_DATA`; `minSdk 26` memungkinkan `androidx.webkit` modern |
-| Versi selector | **v1** (`MuseSelectors.VERSION = 1`, `selectorVersion` dikirim di sinyal/skrip) | `LOGIN_FORM`: `[data-testid="login-form"]`, `form[action*="login" i]`, `input[type="password"]`; `LOGGED_IN_MARKER`: `[data-testid="account-menu"]`, `[data-testid="user-avatar"]`, `[data-muse-logged-in="true"]`, `nav [aria-label*="account" i]`, `a[href*="/account"]`. Naikkan versi bila DOM berubah |
-| Mode composer chat | **`INJECT`** (`ChatMode.INJECT`) | Skrip mengisi editor halaman + kirim; `OPEN_SESSION` hanya enum cadangan, `ChatController` menolak dengan `UNSUPPORTED` bila mode bukan `INJECT` |
-| Mode izin | **`CLICK`** (skrip halaman) | `PermissionScripts` mencari elemen `[data-permission-id="<id>"]` lalu `[data-muse-action="allow"|"deny"]` (fallback teks), mengembalikan `OK/NOT_FOUND/ERROR/INVALID`; id divalidasi regex `^[A-Za-z0-9._:-]{1,64}$`; tidak memakai `CSS.escape` untuk id, tidak memuat `selectorVersion` |
+| Versi selector | **v2** (`MuseSelectors.VERSION = 2`, `selectorVersion` dikirim di sinyal/skrip) | Terverifikasi live 29 Des 2026 (lihat §4). `LOGIN_FORM`: `[data-testid="native-auth-access-pane"]`, `input[placeholder*="Mobile number or email" i]`, `input[autocomplete="username webauthn"]`, plus fallback legacy `[data-testid="login-form"]`, `form[action*="login" i]`, `input[type="password"]`. `LOGGED_IN_MARKER`: `[data-testid="hatch-dock-rail"]`, `[data-testid="hatch-chat-switcher-trigger"]`, `[data-testid="hatch-dock-more"]`, `[data-hatch-composer-root="true"]`, `nav[aria-label="Main navigation"]`, plus fallback legacy `account-menu`, `user-avatar`, `[data-muse-logged-in="true"]`, `nav [aria-label*="account" i]`, `a[href*="/account"]`. Naikkan versi bila DOM berubah |
+| Mode composer chat | **`INJECT`** (`ChatMode.INJECT`) | Skrip mengisi `[data-hatch-composer-root="true"] textarea` / `textarea[aria-label="Message"]` lewat native value setter + event `input`/`change`, lalu mengklik `[data-hatch-composer-action="send"] button` / `button[aria-label="Send"]` (fallback Enter). `OPEN_SESSION` hanya enum cadangan, `ChatController` menolak dengan `UNSUPPORTED` bila mode bukan `INJECT` |
+| Mode izin | **`CLICK`** (skrip halaman) | Dua kontrak: (1) fixture lama `[data-permission-id="<id>"]` + `[data-muse-action="allow"\|"deny"]`; (2) kartu live `[data-testid="hatch-inline-approval-card"]` — tombol dicocokkan lewat label `^(allow\|always allow)\b` / `^deny\b`, mengutamakan `data-hatch-approval-primary-action="true"`, melewati tombol berakhiran "options" serta "Review details". Mengembalikan `OK/NOT_FOUND/ERROR/INVALID`; id tetap divalidasi regex `^[A-Za-z0-9._:-]{1,64}$` (kartu live tidak punya id, jadi `ActivityPayloadParser` memakai hash `perm-<8 byte SHA-256>`) |
 | UA | **UA Chrome mobile** diturunkan dari UA default WebView | `chromeMobileUserAgent()` menghapus `; wv` dan `Version/x.y` dari UA WebView sehingga mirip Chrome Android; menghindari deteksi "WebView" oleh penyedia login |
 | Allowlist host updater | **GitHub**: `github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com`, `raw.githubusercontent.com` (default `GitHubHosts.DEFAULT`) | Dapat di-override via `BuildConfig.UPDATE_ALLOWED_HOSTS` (dipisah koma); hanya HTTPS port 443; subdomain host yang diizinkan; redirect manual maks. 3, tujuan redirect juga wajib lolos allowlist; manifest maks. 24 KB, payload 16 KB |
 | Unduhan situs | **Buka di browser eksternal** (`openExternal`) | `handleDownload`: `blob:`/`data:` ditolak (tidak bisa diambil aman tanpa cookie sesi); URL `http(s)` diteruskan ke `onDownloadRequest` bila ada, selain itu `ACTION_VIEW` ke browser default. Ini keputusan B0 karena unduhan Muse butuh cookie sesi |
 | Penyimpanan kunci update | Ed25519 (BouncyCastle `bcprov-jdk18on:1.78.1`) + `:tools:publish` | Android platform baru konsisten mendukung Ed25519 di API 33+, jadi verifikasi lintas API 26+ memakai BouncyCastle |
 | App Lock | PIN 6 digit PBKDF2-HMAC-SHA256 + biometrik opsional (`androidx.biometric:1.1.0`) | Timeout `{0, 60, 300, 900}` detik; lockout 30 dtk setelah 5 salah; ABI/fragment `FragmentActivity` |
 
-## 4. Yang belum terbukti (butuh akun Muse nyata)
+## 4. Verifikasi dengan akun Muse nyata (29 Des 2026)
 
-Semua item berikut membutuhkan login manual ke akun Muse (Meta) oleh pemilik akun; tidak dapat diuji
-otomatis tanpa kredensial:
+Metode: build **debug** dipasang di emulator `muse_api35`, pengguna login manual ke akun Muse nyata di
+WebView profil aplikasi, lalu DOM diperiksa lewat remote debugging WebView
+(`WebView.setWebContentsDebuggingEnabled(true)` hanya di `BuildConfig.DEBUG`; `adb forward tcp:9333
+localabstract:webview_devtools_remote_<pid>` + CDP `Runtime.evaluate`). Build rilis tidak mengaktifkan
+debugging dan tidak memuat alat ini.
 
-1. **Login Meta / popup SSO** — apakah login selesai di halaman utama atau popup `window.open`; popup
-   ditangani sebagai child WebView dalam activity yang sama dengan profil yang sama, tetapi alur nyata
-   (redirect, CAPTCHA, 2FA) belum diuji.
-2. **Deteksi status login** — selector `MuseSelectors.LOGIN_FORM` / `LOGGED_IN_MARKER` adalah heuristik;
-   belum diverifikasi terhadap markup `muse.ai` yang login.
-3. **Ekstraksi aktivitas** (`MuseScripts`) — asumsi atribut JSON `data-muse-activity` dan field
-   `ActionPayload` (`T-EXT-01..12` menguji parsing-nya) belum diverifikasi terhadap halaman Muse nyata;
-   token, unread, dan preview bisa saja memerlukan penyesuaian selector.
-4. **Kartu izin tertunda** — `PermissionScripts` mengasumsikan `data-permission-id` dan
-   `data-muse-action`/teks tombol; belum diverifikasi ada di DOM nyata. Jika tidak ada, fitur izin perlu
-   pemetaan ulang selector.
-5. **Composer chat** (`ChatScripts`, mode `INJECT`) — selector input/kirim dan perilaku pengiriman belum
-   diuji di halaman nyata; fallback = buka sesi / chat gagal `UNSUPPORTED`.
-6. **Izin situs & file chooser** — dialog runtime kamera/mikrofon (`onPermissionRequest`), pemilih
-   berkas (`onShowFileChooser`), dan unduhan situs belum diuji dengan situs nyata.
-7. **Update end-to-end** — **sudah terverifikasi 29 Des 2026** untuk jalur GitHub Releases: APK rilis
-   v1.0.0 (versionCode 1) di emulator `muse_api35` mendeteksi v1.0.1 lewat cek otomatis saat cold start,
-   mengunduh + memverifikasi SHA-256, melewati izin "Allow from this source", dan terpasang menjadi
-   versionCode 2 / versionName 1.0.1 (lihat `docs/TESTING.md`). Belum diuji: OEM fisik, rollback manifest,
-   dan update wajib (`--mandatory`/`--min-supported`) pada perangkat.
-8. **`deleteProfile` setelah proses mati** — perilaku `ProfileStore.deleteProfile` terhadap profil yang
-   pernah dipakai di proses yang sama ditangani lewat `pending_purges` + retry cold start (diuji di L1
-   dengan fake engine), belum diverifikasi dengan WebView nyata (rencana `T-INS-05`).
-9. **Perangkat fisik / OEM lain** — hanya emulator API 35 yang diuji; perilaku WebView, background
-   restrictions, dan installer OEM belum diverifikasi.
+| # | Item | Status | Bukti / catatan |
+|---|---|---|---|
+| 1 | Login Meta / popup SSO | **Belum** | Sesi login disiapkan manual oleh pengguna di WebView. Halaman auth memakai pane `[data-testid="native-auth-access-pane"]` dengan field "Mobile number or email" (`autocomplete="username webauthn"`) dan tombol "Continue" (tanpa input password di langkah pertama); alur popup/redirect Meta, CAPTCHA, 2FA belum dilalui otomatis |
+| 2 | Deteksi status login | **Terverifikasi** | `probeScript` live: `selectorVersion: 2`, judul `Chat — Muse`, `hasLoginForm: false`, `hasLoggedInMarker: true`. LoginScreen mendeteksi `LOGGED_IN` dua kali berturut-turut lalu `CompleteLoginUseCase` mengubah akun `PENDING_LOGIN → ACTIVE`; Beranda menampilkan akun aktif dan pratinjau. Setelah reinstall `-r` (proses baru), sesi WebView tetap login dan ChatScreen membuka halaman tanpa login ulang |
+| 3 | Ekstraksi aktivitas | **Terverifikasi sebagian** | `extractScript` live mengembalikan `schema: 1, loggedIn: true, tokens: null, unread: 0, permission: null, preview: {text (107 karakter), at}` dari log pesan; `ActivityPoller` menyimpan `previewText`, `previewAt`, `activityFetchedAt` ke Room. Tidak ada saldo token, badge unread, nama/email akun di DOM halaman chat → token `null` (chip disembunyikan), unread `0`, identitas kosong → nama fallback "Muse". `identityScript` mengembalikan `name/hint` kosong |
+| 4 | Kartu izin tertunda | **Belum diuji dengan kartu nyata**; markup & logika klik terverifikasi | Saat verifikasi tidak ada approval yang tertunda di DOM. Markup diambil dari bundle JS live lalu diuji dengan kartu sintetis di konteks JS WebView: `extractScript` menghasilkan `action`, `summary`, `recipient`, `bodyPreview` yang bersih; `PermissionScripts` mengklik tombol yang benar (`Allow`, `Allow once` yang primary, `Deny`), tidak pernah mengklik `Review details` / `More allow options`; tanpa kartu → `notFound` |
+| 5 | Composer chat (`ChatScripts`, mode `INJECT`) | **Terverifikasi sampai seleksi tombol** | Di halaman live, skrip mengisi textarea dengan teks uji lewat native value setter + event `input`/`change`; React langsung menampilkan `[data-hatch-composer-action="send"] button` (`aria-label="Send"`, `data-pel-click="chat_send_message"`), skrip menemukan dan memanggil `.click()` pada tombol itu. Untuk menghindari pesan sampah di akun nyata, klik dicegat saat pengujian (tidak ada pesan terkirim); textarea dibersihkan lagi. Pengiriman nyata sampai pesan muncul di log belum diuji |
+| 6 | Izin situs & file chooser | **Belum** | Komposer live memuat tombol "Attach file" (`chat_tap_attachment`, membuka `input[type=file][multiple]` tersembunyi) dan "Dictate a message" (`chat_tap_dictation`); dialog runtime kamera/mikrofon, pemilih berkas, dan unduhan situs belum diuji |
+| 7 | Update end-to-end | **Terverifikasi untuk v1.0.0 → v1.0.1** | APK rilis v1.0.0 di emulator mendeteksi v1.0.1 lewat cek otomatis saat cold start, mengunduh + memverifikasi SHA-256, melewati izin "Allow from this source", dan terpasang menjadi versionCode 2 / versionName 1.0.1 (lihat `docs/TESTING.md`). Rilis v1.0.2 (versionCode 3) sudah terbit; `update.json` dari URL `latest` cocok dengan arsip lokal dan terverifikasi terhadap APK. Belum diuji: OEM fisik, rollback manifest, update wajib (`--mandatory`/`--min-supported`) pada perangkat |
+| 8 | `deleteProfile` setelah proses mati | **Belum** | Perilaku `ProfileStore.deleteProfile` terhadap profil yang pernah dipakai di proses yang sama ditangani lewat `pending_purges` + retry cold start (diuji di L1 dengan fake engine), belum diverifikasi dengan WebView nyata (rencana `T-INS-05`) |
+| 9 | Perangkat fisik / OEM lain | **Belum** | Hanya emulator API 35 yang diuji; perilaku WebView, background restrictions, dan installer OEM belum diverifikasi |
+
+### 4.1 Temuan DOM `muse.ai` (shell "hatch", 29 Des 2026)
+
+- **Halaman login (logged-out)**: judul `Muse — Your Personal AI Agent from Meta`; pane login
+  `[data-testid="native-auth-access-pane"]`, input placeholder "Mobile number or email"
+  (`autocomplete="username webauthn"`), tombol "Continue". Tidak ada form password di langkah pertama.
+- **Halaman utama (logged-in)**: judul `Chat — Muse`; navigasi `nav[aria-label="Main navigation"]`
+  (Chat/Feed/Ideas/Goals/Library), rail `[data-testid="hatch-dock-rail"]`, pemilih chat
+  `[data-testid="hatch-chat-switcher-trigger"]` (membuka dialog side chats), menu
+  `[data-testid="hatch-dock-more"]` (Settings) dan `[data-testid="hatch-invite-friends-button"]`.
+  Status login tetap terdeteksi saat judul sementara `Muse` karena marker sudah ada.
+- **Log percakapan**: `div[role="log"][aria-label="Chat messages"]` di dalam
+  `[role="region"][aria-label="Chat thread"]`. Pesan berupa `div.flex.flex-col.gap-2` berisi konten
+  tampil + `span.sr-only` berawalan `Assistant message:` / `User message:`. Tidak ada `data-testid` di
+  dalam pesan. Tidak ada saldo token, badge unread, nama, atau email akun di halaman chat.
+- **Komposer**: `[data-hatch-composer-root="true"]` berisi `textarea[aria-label="Message"]`
+  (placeholder "Message") dan overlay placeholder; tombol "Attach file" (`data-pel-click="chat_tap_attachment"`),
+  "Dictate a message" (`chat_tap_dictation`), serta `input[type=file][multiple]` tersembunyi. Tombol
+  `aria-label="Send"` (`data-pel-click="chat_send_message"`) baru muncul setelah ada teks
+  (`[data-hatch-composer-action="send"]`).
+- **Kartu persetujuan** (dari bundle JS live, bukan dari kartu nyata yang tertunda): kontainer
+  `div[data-testid="hatch-inline-approval-card"]`, dengan `data-hatch-single-approval="true"` untuk satu
+  approval (atribut tidak ada untuk banyak approval), `role="group"`, `aria-label` salah satu dari
+  `Approval request for {displayName}` / `Approval request` / `Approval requests including {requestName}`
+  / `Approval requests`, dan `data-hatch-inline-approval-shortcut-surface="true"`. Untuk multi-approval
+  ada header "The agent needs approval to continue." / "{assistant} needs approval to continue." dan
+  daftar baris `[role="button"]` dengan tombol aksi per baris. Tombol aksi ditandai
+  `data-hatch-approval-primary-action="true"` (index opsi pertama; utamakan yang berlabel Allow), deny
+  berlabel `Deny` / `Deny all` / `Deny always`, opsi lain `Allow once`, `Allow always`, `Allow for this
+  task`, `Allow web access for this task`, `Review details`, `More allow options`. Data approval di
+  bundle memuat `approvalId`, `requestedAtMs`, `host`, `method`, `displayName`,
+  `permissionCaption`, `purposeSummary`, `decisionOptions` — tetapi atribut ini tidak dirender ke DOM
+  kartu (lihat `extractScript` yang memakai `aria-label` + teks kartu, `requestedAt = Date.now()`).
+- **Panel Settings** dibuka dari menu `hatch-dock-more` → dialog "Settings" (in-page), berisi bagian
+  General, Browser, Connectors, Wallet, Secure credentials store, Permissions, Messaging channels,
+  Devices, Data controls, Voice and avatar, Help & support, Legal info, Log out. Tidak ditemukan email
+  akun di panel ini saat diperiksa.
 
 ## 5. Temuan selama implementasi & smoke test (B5)
 
@@ -101,15 +131,18 @@ otomatis tanpa kredensial:
   App Lock PIN 6 digit + auto-lock + kunci saat background + buka kunci + nonaktifkan), Bersihkan Cache,
   Tentang, Panduan Login, sheet Tambah Akun, panel Chat, layar detail grup. Tangkapan layar ada di
   `docs/screens/`.
-- **Belum diverifikasi saat smoke test**: login dengan akun Meta nyata, alur izin/chat terhadap halaman
-  Muse nyata, dan restart proses setelah login. (Update online end-to-end kemudian diverifikasi terpisah
-  pada 29 Des 2026 dengan build release — lihat bagian 4 nomor 7.)
+- **Verifikasi DOM akun nyata (29 Des 2026)** — lihat §4: login otomatis dari sesi nyata, ekstraksi
+  pratinjau, markup/klik kartu izin (sintetis), dan injeksi komposer (klik dicegat) terverifikasi.
+- **Belum diverifikasi saat smoke test**: login dengan akun Meta nyata lewat popup/SSO, kartu izin
+  nyata yang tertunda sampai klik Allow/Deny benar-benar mengubah halaman, pengiriman pesan chat nyata,
+  izin situs/file chooser, dan restart proses (sebagian sudah menyusul pada verifikasi 29 Des 2026 —
+  lihat §4).
 
 ## 6. Rekomendasi langkah berikutnya
 
-1. **Verifikasi DOM dengan akun nyata** — login manual di emulator, periksa Network/DOM `muse.ai` untuk
-   memvalidasi `MuseSelectors`, `MuseScripts`, `PermissionScripts`, `ChatScripts`; perbarui selector dan
-   naikkan `MuseSelectors.VERSION` bila perlu. Catat hasilnya di dokumen ini (bagian 4).
+1. **Verifikasi kartu izin & kirim chat nyata** — picu satu permintaan izin sungguhan di akun uji, lalu
+   pastikan `Allow`/`Deny` dari aplikasi mengubah kartu di halaman dan refresh aktivitas; kirim satu
+   pesan chat uji dari aplikasi dan pastikan muncul di log. (Selector v2 dan skrip sudah siap.)
 2. **Siapkan `androidTest` (L2)** — mulai dari `T-INS-01..06` (dukungan `MULTI_PROFILE`, isolasi cookie,
    localStorage/IndexedDB, popup, `deleteProfile` nyata, urutan `setProfile`) memakai halaman uji lokal
    via MockWebServer + WebView nyata; lanjutkan `T-CACHE-I-*` dan `T-INS-13..18`.
