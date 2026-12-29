@@ -9,8 +9,6 @@ import android.os.Build
 import android.os.IBinder
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
-import androidx.webkit.ProfileStore
-import androidx.webkit.WebViewFeature
 import id.musemulti.app.MuseMultiApp
 import id.musemulti.app.core.Lang
 import id.musemulti.app.data.db.AccountEntity
@@ -200,20 +198,22 @@ class MuseMonitorService : Service() {
                     container.notifier.notifyMessage(account.id, account.name, lang, tsMs)
                 }
             },
+            onPreview = { preview ->
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        container.recordPreview.invoke(
+                            accountId,
+                            preview.text,
+                            preview.atMs,
+                            preview.unreadDelta,
+                        )
+                    }
+                }
+            },
             clock = { System.currentTimeMillis() },
             log = { msg -> container.log.i("MuseMonitor", "account=$accountId $msg") },
         )
         watcher.run()
-    }
-
-    /** Reads the profile's muse.ai cookie header into memory only (main thread required by WebView). */
-    private suspend fun readProfileCookie(profileName: String): String? = withContext(Dispatchers.Main) {
-        try {
-            if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) return@withContext null
-            ProfileStore.getInstance().getProfile(profileName)?.cookieManager?.getCookie("https://muse.ai")
-        } catch (e: Exception) {
-            null
-        }
     }
 
     companion object {
@@ -247,8 +247,14 @@ class MonitorController(
     }
 
     suspend fun apply(enabled: Boolean) {
-        if (enabled) MuseMonitorService.start(context) else MuseMonitorService.stop(context)
-        if (!enabled) runCatching { container.notifier.cancelAllMessages() }
+        if (enabled) {
+            PreviewSyncScheduler.update(context, notificationsEnabled = true)
+            MuseMonitorService.start(context)
+        } else {
+            MuseMonitorService.stop(context)
+            PreviewSyncScheduler.update(context, notificationsEnabled = false)
+            runCatching { container.notifier.cancelAllMessages() }
+        }
     }
 }
 
@@ -265,8 +271,12 @@ class MuseBootReceiver : BroadcastReceiver() {
         }
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                if (app.container.prefs.current().notificationsEnabled) {
+                val enabled = app.container.prefs.current().notificationsEnabled
+                if (enabled) {
+                    PreviewSyncScheduler.update(appContext, notificationsEnabled = true)
                     MuseMonitorService.start(appContext)
+                } else {
+                    PreviewSyncScheduler.update(appContext, notificationsEnabled = false)
                 }
             } catch (_: Exception) {
             } finally {

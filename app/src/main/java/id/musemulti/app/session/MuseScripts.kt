@@ -231,8 +231,10 @@ object MuseScripts {
      * - pending approval: `[data-testid="hatch-inline-approval-card"]` (role=group, aria-label
      *   "Approval request for ..."), whose visible lines are the request title/summary plus
      *   "See details"/"Allow"/"Deny" buttons (filtered out here);
-     * - preview: last message in the chat log `[aria-label="Chat messages"]`; screen readers get a
-     *   `.sr-only` "Assistant message: ..."/"User message: ..." line per message.
+     * - preview: only explicit preview fixtures (`[data-preview-text]` etc.). Live muse.ai chat
+     *   markup has no reliable preview node; the Home snippet is filled read-only from the gateway
+     *   instead. Scraping `[aria-label="Chat messages"] .sr-only` picked up unrelated short labels
+     *   and could overwrite the gateway snippet with a fresh client timestamp, so it is not used.
      * The legacy fixture selectors remain first so existing contracts keep working.
      */
     val extractScript: String = """
@@ -311,18 +313,6 @@ object MuseScripts {
       var pt = txt(prevEl);
       var pat = parseInt(prevEl.getAttribute('data-preview-at') || '', 10);
       if (pt) preview = { text: pt, at: isNaN(pat) ? 0 : pat };
-    }
-    if (!preview) {
-      var log = pick(['[aria-label="Chat messages"]']);
-      if (log) {
-        var hidden = log.querySelectorAll('.sr-only');
-        for (var hi = hidden.length - 1; hi >= 0; hi--) {
-          var ht = txt(hidden[hi]).replace(/^(Assistant|User)\s+message:\s*/i, '');
-          if (!ht || ht.indexOf('[[hatch_widget:') === 0) { continue; }
-          preview = { text: ht.slice(0, 400), at: Date.now() };
-          break;
-        }
-      }
     }
     return JSON.stringify({ schema: 1, loggedIn: loggedIn, tokens: tokens, unread: unread, permission: permission, preview: preview });
   } catch (e) {

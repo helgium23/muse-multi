@@ -58,6 +58,11 @@
                 android:value="Monitors the user's signed-in Muse accounts for new message replies and shows device notifications." />
         </service>
 
+        <service
+            android:name=".notifications.PreviewSyncJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <receiver
             android:name=".notifications.MuseBootReceiver"
             android:exported="true">

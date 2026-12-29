@@ -35,6 +35,7 @@ import id.musemulti.app.domain.usecase.ObserveGroupDetailUseCase
 import id.musemulti.app.domain.usecase.ObserveHomeUseCase
 import id.musemulti.app.domain.usecase.ObservePickCandidatesUseCase
 import id.musemulti.app.domain.usecase.OpenSessionUseCase
+import id.musemulti.app.domain.usecase.RecordAccountPreviewUseCase
 import id.musemulti.app.domain.usecase.RefreshActivityUseCase
 import id.musemulti.app.domain.usecase.RefreshUsageUseCase
 import id.musemulti.app.domain.usecase.SetAutoCheckUpdateUseCase
@@ -46,10 +47,14 @@ import id.musemulti.app.domain.usecase.TogglePinForSelectionUseCase
 import id.musemulti.app.domain.usecase.UpdateAccountUseCase
 import id.musemulti.app.notifications.AccountGateway
 import id.musemulti.app.notifications.CursorStore
+import id.musemulti.app.notifications.ForegroundPreviewMonitor
 import id.musemulti.app.notifications.LiveAccountGateway
 import id.musemulti.app.notifications.MonitorController
 import id.musemulti.app.notifications.MuseNotifier
 import id.musemulti.app.notifications.PrefsCursorStore
+import id.musemulti.app.notifications.PreviewSyncer
+import id.musemulti.app.notifications.WatcherPreview
+import id.musemulti.app.notifications.readProfileCookie
 import id.musemulti.app.session.InMemoryProfileSessionTracker
 import id.musemulti.app.session.ProfileEngine
 import id.musemulti.app.session.ProfileSessionTracker
@@ -114,6 +119,21 @@ class AppContainer(context: Context) {
     val notifier: MuseNotifier = MuseNotifier(appContext)
     internal val accountGateway: AccountGateway = LiveAccountGateway()
     internal val cursorStore: CursorStore = PrefsCursorStore(prefs)
+    val recordPreview = RecordAccountPreviewUseCase(db, clock, gate)
+    internal val previewSyncer: PreviewSyncer = PreviewSyncer(
+        accounts = {
+            db.accountDao().getAll()
+                .filter { it.sessionState == id.musemulti.app.data.db.SessionStates.ACTIVE && id.musemulti.app.session.ProfileNames.isValid(it.profileName) }
+                .map { it.id to it.profileName }
+        },
+        cookieReader = { name -> readProfileCookie(name) },
+        gateway = accountGateway,
+        record = { accountId, preview ->
+            recordPreview.invoke(accountId, preview.text, preview.atMs, preview.unreadDelta)
+        },
+        log = { msg -> log.i("PreviewSync", msg) },
+    )
+    val foregroundPreviewMonitor: ForegroundPreviewMonitor = ForegroundPreviewMonitor(this)
     val monitorController: MonitorController = MonitorController(appContext, this)
 
     // ------------------------------------------------------------------ use cases
@@ -149,6 +169,7 @@ class AppContainer(context: Context) {
 
     /** Runs once at process start (from [MuseMultiApp]). */
     fun runStartup() {
+        foregroundPreviewMonitor.start()
         appScope.launch {
             try {
                 purgeExecutor.onColdStart()

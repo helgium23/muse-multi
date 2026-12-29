@@ -28,11 +28,15 @@ private fun sessionRow(
     isPrimary: Boolean = false,
     isThread: Boolean = false,
     archived: Boolean = false,
+    snippet: String? = null,
+    updatedAtMs: Long = 0L,
 ): JsonObject = buildJsonObject {
     put("session_id", id)
     put("is_primary", isPrimary)
     put("is_thread", isThread)
     put("archived", archived)
+    if (snippet != null) put("snippet", snippet)
+    if (updatedAtMs > 0) put("updated_at_ms", updatedAtMs)
 }
 
 private fun assistantRow(
@@ -42,6 +46,7 @@ private fun assistantRow(
     status: String? = "completed",
     commentary: Boolean = false,
     commentaryChannel: Boolean = false,
+    text: String? = null,
 ): JsonObject = buildJsonObject {
     put("event_name", "message.assistant")
     put("seq", seq)
@@ -53,14 +58,36 @@ private fun assistantRow(
         put("display_text_updated_at_ms", timestampMs)
         if (commentary) put("is_commentary", true)
         if (commentaryChannel) put("channel", "commentary")
+        if (text != null) put("display_text", text)
     })
 }
 
-private fun draftRow(seq: Long, messageId: String, timestampMs: Long): JsonObject =
-    assistantRow(seq, messageId, timestampMs, status = null)
+private fun draftRow(seq: Long, messageId: String, timestampMs: Long, text: String? = null): JsonObject =
+    assistantRow(seq, messageId, timestampMs, status = null, text = text)
 
-private fun completedRow(seq: Long, messageId: String, timestampMs: Long): JsonObject =
-    assistantRow(seq, messageId, timestampMs)
+private fun completedRow(seq: Long, messageId: String, timestampMs: Long, text: String? = null): JsonObject =
+    assistantRow(seq, messageId, timestampMs, text = text)
+
+private fun userRow(seq: Long, timestampMs: Long, text: String? = null): JsonObject = buildJsonObject {
+    put("event_name", "message.user")
+    put("seq", seq)
+    put("role", "user")
+    put("occurred_at_ms", timestampMs)
+    put("payload", buildJsonObject {
+        if (text != null) put("display_text", text)
+    })
+}
+
+private fun deltaRow(seq: Long, timestampMs: Long, text: String): JsonObject = buildJsonObject {
+    put("event_name", "delta.presentation")
+    put("seq", seq)
+    put("role", "assistant")
+    put("occurred_at_ms", timestampMs)
+    put("payload", buildJsonObject {
+        put("display_text", text)
+        put("display_text_updated_at_ms", timestampMs)
+    })
+}
 
 private fun subscribeEvent(event: String, seq: Long): JsonObject = buildJsonObject {
     put("type", "event")
@@ -70,7 +97,12 @@ private fun subscribeEvent(event: String, seq: Long): JsonObject = buildJsonObje
     put("payload", buildJsonObject {})
 }
 
-private fun subscribeAssistant(seq: Long, messageId: String, timestampMs: Long): JsonObject = buildJsonObject {
+private fun subscribeAssistant(
+    seq: Long,
+    messageId: String,
+    timestampMs: Long,
+    text: String? = null,
+): JsonObject = buildJsonObject {
     put("type", "event")
     put("event", "message.assistant")
     put("seq", seq)
@@ -79,6 +111,18 @@ private fun subscribeAssistant(seq: Long, messageId: String, timestampMs: Long):
         put("message_id", messageId)
         put("status", "completed")
         put("display_text_updated_at_ms", timestampMs)
+        if (text != null) put("display_text", text)
+    })
+}
+
+private fun subscribeUser(seq: Long, timestampMs: Long, text: String): JsonObject = buildJsonObject {
+    put("type", "event")
+    put("event", "message.user")
+    put("seq", seq)
+    put("ts_ms", timestampMs)
+    put("payload", buildJsonObject {
+        put("message_id", "u$seq")
+        put("display_text", text)
     })
 }
 
@@ -250,6 +294,7 @@ private class Harness(
     var account: WatcherAccount? = WatcherAccount("acc1", "Muse")
     var suppressed = false
     val delivered = Collections.synchronizedList(mutableListOf<Pair<String, Long>>())
+    val previews = Collections.synchronizedList(mutableListOf<WatcherPreview>())
     val logs = Collections.synchronizedList(mutableListOf<String>())
 
     val policy = WatcherPolicy(
@@ -271,6 +316,7 @@ private class Harness(
         accountInfo = { account },
         isSuppressed = { suppressed },
         deliver = { info, ts -> delivered += info.id to ts },
+        onPreview = { preview -> previews += preview },
         clock = { now },
         policy = policy,
         log = { msg -> logs += msg },
@@ -485,5 +531,167 @@ class AccountWatcherTest {
         } finally {
             job.cancelAndJoin()
         }
+    }
+
+    @Test
+    fun `baseline previews session snippet then latest history message without unread`() = runBlocking {
+        val backend = FakeBackend()
+        backend.addSession(
+            sessionRow("primary", isPrimary = true, snippet = "Snippet sesi", updatedAtMs = 490_000),
+        )
+        backend.addMain(completedRow(10, "m10", 500_000, text = "Pesan terakhir"))
+        val h = Harness(backend)
+        val (_, job) = h.start()
+        try {
+            awaitUntil { h.previews.size >= 2 }
+            assertTrue(h.delivered.isEmpty())
+            assertEquals("Snippet sesi", h.previews[0].text)
+            assertEquals(490_000L, h.previews[0].atMs)
+            assertEquals(0, h.previews[0].unreadDelta)
+            assertEquals("Pesan terakhir", h.previews[1].text)
+            assertEquals(500_000L, h.previews[1].atMs)
+            assertEquals(0, h.previews[1].unreadDelta)
+        } finally {
+            job.cancelAndJoin()
+        }
+    }
+
+    @Test
+    fun `live completed assistant text previews with unread and sweep does not double count`() = runBlocking {
+        val backend = FakeBackend()
+        backend.addSession(sessionRow("primary", isPrimary = true))
+        val h = Harness(backend)
+        val (_, job) = h.start()
+        try {
+            val s = h.gateway.awaitSubscribed()
+            backend.addMain(completedRow(20, "m20", h.now + 500, text = "Balasan rahasia"))
+            s.emit(subscribeAssistant(20, "m20", h.now + 500, text = "Balasan rahasia"))
+            awaitUntil { h.delivered.size == 1 }
+            awaitUntil { h.previews.any { it.text == "Balasan rahasia" } }
+            awaitUntil { h.cursors.saved["acc1"]?.get("m") == 20L }
+            delay(100)
+            val matching = h.previews.filter { it.text == "Balasan rahasia" }
+            assertTrue(matching.isNotEmpty())
+            assertEquals(1, matching.sumOf { it.unreadDelta })
+            assertTrue(matching.all { it.atMs == h.now + 500 })
+            assertTrue(h.logs.none { it.contains("Balasan rahasia") })
+            assertTrue(h.previews.none { it.text.contains("hatch_sess") })
+        } finally {
+            job.cancelAndJoin()
+        }
+    }
+
+    @Test
+    fun `suppressed assistant and user messages still preview with zero unread`() = runBlocking {
+        val backend = FakeBackend()
+        backend.addSession(sessionRow("primary", isPrimary = true))
+        val h = Harness(backend)
+        h.suppressed = true
+        val (_, job) = h.start()
+        try {
+            val s = h.gateway.awaitSubscribed()
+            s.emit(subscribeAssistant(20, "m20", h.now + 500, text = "Balasan saat chat terbuka"))
+            awaitUntil { h.previews.any { it.text == "Balasan saat chat terbuka" } }
+            assertEquals(0, h.previews.first { it.text == "Balasan saat chat terbuka" }.unreadDelta)
+
+            s.emit(subscribeUser(21, h.now + 600, "Pesan pengguna"))
+            awaitUntil { h.previews.any { it.text == "Pesan pengguna" } }
+            assertEquals(0, h.previews.first { it.text == "Pesan pengguna" }.unreadDelta)
+            assertTrue(h.delivered.isEmpty())
+        } finally {
+            job.cancelAndJoin()
+        }
+    }
+
+    @Test
+    fun `history sweep new assistant previews once with unread and safe logs`() = runBlocking {
+        val backend = FakeBackend()
+        backend.addSession(sessionRow("primary", isPrimary = true))
+        backend.addMain(completedRow(10, "m10", 500_000, text = "Awal"))
+        val h = Harness(backend)
+        val (_, job) = h.start()
+        try {
+            val s = h.gateway.awaitSubscribed()
+            awaitUntil { h.previews.any { it.text == "Awal" && it.unreadDelta == 0 } }
+            backend.addMain(completedRow(14, "m14", h.now + 1_000, text = "Balasan history"))
+            s.emit(subscribeEvent("conversation.updated", 15))
+            awaitUntil { h.delivered.size == 1 }
+            awaitUntil { h.previews.any { it.text == "Balasan history" } }
+            awaitUntil { h.cursors.saved["acc1"]?.get("m") == 14L }
+            delay(100)
+            val matching = h.previews.filter { it.text == "Balasan history" }
+            assertEquals(1, matching.sumOf { it.unreadDelta })
+            assertEquals(0, h.previews.first { it.text == "Awal" }.unreadDelta)
+            assertTrue(h.logs.none { it.contains("Balasan history") })
+        } finally {
+            job.cancelAndJoin()
+        }
+    }
+}
+
+/** JVM tests for the one-shot background preview syncer (notifications disabled path). */
+class PreviewSyncTest {
+
+    @Test
+    fun `syncer records primary session snippet silently and closes the session`() = runBlocking {
+        val backend = FakeBackend()
+        backend.addSession(sessionRow("primary", isPrimary = true, snippet = "Snippet latar", updatedAtMs = 1234))
+        backend.addSession(sessionRow("side", isPrimary = false, isThread = true, snippet = "Snippet thread", updatedAtMs = 9999))
+        val gateway = FakeGateway(backend)
+        val recorded = mutableListOf<Pair<String, WatcherPreview>>()
+        val logs = mutableListOf<String>()
+        val syncer = PreviewSyncer(
+            accounts = { listOf("acc1" to "p1") },
+            cookieReader = { "cookie" },
+            gateway = gateway,
+            record = { id, preview -> recorded += id to preview },
+            log = { logs += it },
+        )
+        syncer.syncAll()
+        assertEquals(1, recorded.size)
+        assertEquals("acc1", recorded[0].first)
+        assertEquals("Snippet latar", recorded[0].second.text)
+        assertEquals(1234L, recorded[0].second.atMs)
+        assertEquals(0, recorded[0].second.unreadDelta)
+        assertTrue(logs.isEmpty())
+        assertTrue(gateway.session!!.closed)
+        assertTrue(gateway.session!!.getCalls.none { it.contains("/chat/history") })
+        assertTrue(gateway.session!!.getCalls.none { it.contains("subscribe") })
+    }
+
+    @Test
+    fun `syncer falls back to latest history text and isolates per-account failures without logging content`() = runBlocking {
+        val backend = FakeBackend()
+        backend.addSession(sessionRow("primary", isPrimary = true))
+        backend.addMain(completedRow(1, "old", 100, text = "Lama"))
+        backend.addMain(completedRow(2, "new", 200, text = "Balasan terbaru"))
+        backend.addMain(deltaRow(3, 300, "Delta bukan pesan"))
+        val gateway = FakeGateway(backend)
+        val recorded = mutableListOf<Pair<String, WatcherPreview>>()
+        val logs = mutableListOf<String>()
+        val syncer = PreviewSyncer(
+            accounts = { listOf("acc1" to "p1", "acc2" to "p2", "acc3" to "p3") },
+            cookieReader = { name ->
+                when (name) {
+                    "p1" -> "cookie"
+                    "p2" -> error("cookie read failed")
+                    else -> null
+                }
+            },
+            gateway = gateway,
+            record = { id, preview -> recorded += id to preview },
+            log = { logs += it },
+        )
+        syncer.syncAll()
+        assertEquals(1, recorded.size)
+        assertEquals("acc1", recorded[0].first)
+        assertEquals("Balasan terbaru", recorded[0].second.text)
+        assertEquals(200L, recorded[0].second.atMs)
+        assertEquals(0, recorded[0].second.unreadDelta)
+        assertEquals(1, gateway.openCalls.get())
+        assertTrue(gateway.session!!.getCalls.any { it.startsWith("/chat/history?limit=5") })
+        assertTrue(logs.any { it.contains("acc2") && it.contains("IllegalStateException") })
+        assertTrue(logs.none { it.contains("Balasan terbaru") })
+        assertTrue(logs.none { it.contains("cookie") })
     }
 }

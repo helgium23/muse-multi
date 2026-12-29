@@ -18,6 +18,7 @@ data class ChatEventRow(
     val status: String?,
     val commentary: Boolean,
     val timestampMs: Long,
+    val text: String? = null,
 ) {
     /** Stable dedupe key: message id when present, otherwise the event position. */
     fun eventKey(): String = messageId?.takeIf { it.isNotBlank() } ?: "seq:$seq:$eventName"
@@ -56,7 +57,34 @@ data class MuseSessionRow(
     val sessionId: String,
     val isPrimary: Boolean,
     val archived: Boolean,
+    val snippet: String? = null,
+    val updatedAtMs: Long = 0L,
 )
+
+/** Latest visible message snippet for the Home row preview. */
+data class PreviewCandidate(
+    val text: String,
+    val timestampMs: Long,
+)
+
+object PreviewPicker {
+    /**
+     * Picks the newest completed non-commentary assistant message or visible user message with text.
+     * Drafts, commentary and failed/cancelled messages are ignored.
+     */
+    fun latest(events: List<ChatEventRow>): PreviewCandidate? {
+        val best = events
+            .filter { row ->
+                !row.text.isNullOrBlank() && !row.commentary && (
+                    row.isNotifiableAssistant() ||
+                        (row.eventName == ChatEventRow.EVENT_USER && !ChatEventRow.isFailedStatus(row.status))
+                    )
+            }
+            .maxWithOrNull(compareBy<ChatEventRow>({ it.timestampMs }, { it.seq }))
+            ?: return null
+        return PreviewCandidate(best.text!!, best.timestampMs)
+    }
+}
 
 /** Test matrix row for the notification pipeline. */
 data class DetectedMessage(
@@ -171,6 +199,8 @@ object MuseChatParser {
                 sessionId = sid,
                 isPrimary = isPrimary && isThread != true,
                 archived = row.bool("archived") == true,
+                snippet = row.str("snippet"),
+                updatedAtMs = row.long("updated_at_ms") ?: 0L,
             )
         }
     }
@@ -231,6 +261,19 @@ object MuseChatParser {
             ?: transcript?.long("display_text_updated_at_ms")
             ?: transcriptMessage?.long("display_text_updated_at_ms")
             ?: 0L
+        val text = firstNonBlank(
+            row.str("display_text"),
+            payload.str("display_text"),
+            message?.str("display_text"),
+            transcript?.str("display_text"),
+            transcriptMessage?.str("display_text"),
+            row.str("text"),
+            payload.str("text"),
+            message?.str("text"),
+            transcriptMessage?.str("text"),
+            row.str("content"),
+            payload.str("content"),
+        )
         return ChatEventRow(
             seq = seq,
             eventName = eventName,
@@ -239,6 +282,7 @@ object MuseChatParser {
             status = status,
             commentary = commentary,
             timestampMs = timestamp,
+            text = text,
         )
     }
 }

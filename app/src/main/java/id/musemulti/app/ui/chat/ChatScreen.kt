@@ -2,18 +2,18 @@ package id.musemulti.app.ui.chat
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -23,9 +23,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.musemulti.app.BuildConfig
 import id.musemulti.app.core.AppResult
@@ -35,6 +37,7 @@ import id.musemulti.app.session.ActivityPoller
 import id.musemulti.app.session.SessionWebController
 import id.musemulti.app.session.UsagePoller
 import id.musemulti.app.ui.LocalAppContainer
+import id.musemulti.app.ui.components.BackCircleButton
 import id.musemulti.app.ui.components.LoadingBox
 import id.musemulti.app.ui.session.WebViewSessionHost
 import id.musemulti.app.ui.theme.LocalMusePalette
@@ -44,12 +47,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
 /**
- * Full-screen session screen: the account's isolated Muse WebView fills the entire window,
- * edge-to-edge, with only a small translucent floating back button on top.
+ * Full-screen session screen with a compact native top bar (back + account name) above the
+ * account's isolated Muse WebView. Content is inset into the safe drawing area so the status bar,
+ * display cutout, gesture bar and keyboard never overlap the page.
  *
  * The WebView is owned for the lifetime of this screen and kept attached to the JS bridge so
  * the existing session/activity/token pollers continue to work while the page is visible.
- * Back (system or button) walks WebView history and closes popups first, then leaves the screen.
+ * Back (system or top-bar button) walks WebView history and closes popups first, then leaves.
  */
 @Composable
 fun ChatScreen(
@@ -167,47 +171,59 @@ fun ChatScreen(
 
     val account = chatData?.account
     if (account == null) {
-        Box(Modifier.fillMaxSize().background(p.bg)) { LoadingBox() }
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(p.bg)
+                .windowInsetsPadding(WindowInsets.safeDrawing),
+        ) { LoadingBox() }
         return
     }
 
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxSize()
             .background(p.bg)
-            .imePadding(),
+            .windowInsetsPadding(WindowInsets.safeDrawing),
     ) {
-        if (activeController != null) {
-            WebViewSessionHost(
-                controller = activeController,
-                retryUrl = SessionRequest.MUSE_HOME_URL,
-                modifier = Modifier.fillMaxSize(),
+        // Compact native top bar: back + account display name. Keeps the page below the status
+        // bar / cutout and gives a predictable Back target without covering Muse's own header.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BackCircleButton(
+                onClick = { if (activeController?.goBack() != true) onBack() },
+                contentDescription = strings.back,
             )
-        } else {
-            LoadingBox()
+            Spacer(Modifier.width(12.dp))
+            Text(
+                text = account.name,
+                color = p.ink,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
         }
 
-        // Small semi-transparent floating back control (never part of the web content).
         Box(
             modifier = Modifier
-                .align(Alignment.TopStart)
-                .statusBarsPadding()
-                .padding(start = 12.dp, top = 8.dp)
-                .size(38.dp)
-                .clip(CircleShape)
-                .background(p.card.copy(alpha = 0.72f))
-                .border(1.dp, p.line.copy(alpha = 0.55f), CircleShape)
-                .clickable {
-                    if (activeController?.goBack() != true) onBack()
-                },
-            contentAlignment = Alignment.Center,
+                .weight(1f)
+                .fillMaxWidth(),
         ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                contentDescription = strings.back,
-                tint = p.ink,
-                modifier = Modifier.size(20.dp),
-            )
+            if (activeController != null) {
+                WebViewSessionHost(
+                    controller = activeController,
+                    retryUrl = SessionRequest.MUSE_HOME_URL,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                LoadingBox()
+            }
         }
     }
 }

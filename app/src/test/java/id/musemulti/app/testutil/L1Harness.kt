@@ -31,6 +31,7 @@ import id.musemulti.app.domain.usecase.ObserveGroupDetailUseCase
 import id.musemulti.app.domain.usecase.ObserveHomeUseCase
 import id.musemulti.app.domain.usecase.ObservePickCandidatesUseCase
 import id.musemulti.app.domain.usecase.OpenSessionUseCase
+import id.musemulti.app.domain.usecase.RecordAccountPreviewUseCase
 import id.musemulti.app.domain.usecase.RefreshActivityUseCase
 import id.musemulti.app.domain.usecase.RefreshUsageUseCase
 import id.musemulti.app.domain.usecase.TogglePinForSelectionUseCase
@@ -85,6 +86,7 @@ class L1Env(
     val observeGroupDetail = ObserveGroupDetailUseCase(db, clock)
     val observePickCandidates = ObservePickCandidatesUseCase(db)
     val observeChat = ObserveChatUseCase(db)
+    val recordPreview = RecordAccountPreviewUseCase(db, clock, gate)
     val refreshActivity = RefreshActivityUseCase(db, clock, gate)
     val refreshUsage = RefreshUsageUseCase(db, clock, gate)
     val deleteAccounts = DeleteAccountsUseCase(db, clock, gate, undoManager, purgeExecutor)
@@ -115,6 +117,7 @@ class L1Env(
         isNew: Boolean = false,
         profileName: String = "muse_$id",
         activityFetchedAt: Long? = null,
+        previewFromGateway: Boolean = false,
     ): AccountEntity {
         val a = AccountEntity(
             id = id,
@@ -134,6 +137,7 @@ class L1Env(
             updatedAt = clock.now(),
             orderIndex = order,
             pinIndex = pin,
+            previewFromGateway = previewFromGateway,
         )
         db.accountDao().insert(a)
         return a

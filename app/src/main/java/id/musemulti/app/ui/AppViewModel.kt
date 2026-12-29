@@ -166,11 +166,13 @@ class AppViewModel(val container: AppContainer) : ViewModel() {
 
     fun onAppBackgrounded() {
         id.musemulti.app.notifications.ForegroundTracker.foreground = false
+        container.foregroundPreviewMonitor.setForeground(false)
         container.lockManager.onAppBackgrounded(container.clock.now())
     }
 
     fun onAppForegrounded() {
         id.musemulti.app.notifications.ForegroundTracker.foreground = true
+        container.foregroundPreviewMonitor.setForeground(true)
         runCatching { container.monitorController.sync() }
         viewModelScope.launch {
             container.lockManager.onAppForegrounded(container.clock.now())

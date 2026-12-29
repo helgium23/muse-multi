@@ -119,8 +119,8 @@ class ChatEventParserTest {
         val rows = MuseChatParser.parseSessions(
             parseObj(
                 """{"ok":true,"result":{"sessions":[
-                  {"session_id":"p","is_primary":true,"archived":false},
-                  {"session_id":"side","is_primary":false,"is_thread":true,"archived":false},
+                  {"session_id":"p","is_primary":true,"archived":false,"snippet":"Snippet terbaru","updated_at_ms":123456},
+                  {"session_id":"side","is_primary":false,"is_thread":true,"archived":false,"snippet":"Thread"},
                   {"session_id":"arch","is_primary":false,"archived":true},
                   {"session_id":"threadflag","is_thread":true}
                 ]}}""",
@@ -128,9 +128,104 @@ class ChatEventParserTest {
         )!!
         assertEquals(4, rows.size)
         assertTrue(rows[0].isPrimary)
+        assertEquals("Snippet terbaru", rows[0].snippet)
+        assertEquals(123456L, rows[0].updatedAtMs)
         assertFalse(rows[1].isPrimary)
+        assertEquals("Thread", rows[1].snippet)
         assertTrue(rows[2].archived)
+        assertNull(rows[2].snippet)
+        assertEquals(0L, rows[2].updatedAtMs)
         assertFalse(rows[3].isPrimary)
+    }
+
+    @Test
+    fun `history parser extracts display text variants and subscribe rows carry text`() {
+        val page = MuseChatParser.parseHistory(
+            parseObj(
+                """{"ok":true,"result":{"chat_events":[
+                  {"event_name":"message.assistant","seq":1,"message_id":"a1","occurred_at_ms":100,
+                   "payload":{"status":"completed","display_text":"Halo dari asisten","display_text_updated_at_ms":110}},
+                  {"event_name":"message.user","seq":2,"role":"user","occurred_at_ms":200,
+                   "payload":{"text":"Pertanyaan pengguna"}},
+                  {"event_name":"message.assistant","seq":3,"message_id":"a3","occurred_at_ms":300,
+                   "payload":{"status":"completed","message":{"display_text":"Lewat pesan"}}},
+                  {"event_name":"message.assistant","seq":4,"message_id":"a4","occurred_at_ms":400,
+                   "payload":{"status":"completed"},"display_text":"Teks level atas"}
+                ]}}""",
+            ),
+        )!!
+        assertEquals("Halo dari asisten", page.events[0].text)
+        assertEquals("Pertanyaan pengguna", page.events[1].text)
+        assertEquals("Lewat pesan", page.events[2].text)
+        assertEquals("Teks level atas", page.events[3].text)
+
+        val liveAssistant = MuseChatParser.parseSubscribeRecord(
+            parseObj(
+                """{"type":"event","event":"message.assistant","seq":12,"ts_ms":5000,
+                   "payload":{"message_id":"m12","status":"completed","display_text":"Balasan live",
+                              "display_text_updated_at_ms":5200}}""",
+            ),
+        )!!
+        assertEquals("Balasan live", liveAssistant.text)
+        assertEquals(5200L, liveAssistant.timestampMs)
+
+        val liveUser = MuseChatParser.parseSubscribeRecord(
+            parseObj(
+                """{"type":"event","event":"message.user","seq":13,"ts_ms":6000,
+                   "payload":{"message_id":"u13","display_text":"Pesan pengguna live"}}""",
+            ),
+        )!!
+        assertEquals("Pesan pengguna live", liveUser.text)
+        assertEquals(6000L, liveUser.timestampMs)
+    }
+
+    @Test
+    fun `preview picker chooses newest visible text and ignores drafts commentary and failures`() {
+        fun withText(
+            seq: Long,
+            event: String,
+            status: String?,
+            ts: Long,
+            text: String?,
+            commentary: Boolean = false,
+            role: String? = "assistant",
+        ) = ChatEventRow(
+            seq = seq,
+            eventName = event,
+            messageId = "m$seq",
+            role = role,
+            status = status,
+            commentary = commentary,
+            timestampMs = ts,
+            text = text,
+        )
+
+        val events = listOf(
+            withText(1, ChatEventRow.EVENT_USER, null, 100, "Pertanyaan", role = "user"),
+            withText(2, ChatEventRow.EVENT_ASSISTANT, "completed", 200, "Jawaban satu"),
+            withText(3, ChatEventRow.EVENT_ASSISTANT, null, 300, "Draft belum selesai"),
+            withText(4, ChatEventRow.EVENT_ASSISTANT, "completed", 400, "Komentar", commentary = true),
+            withText(5, ChatEventRow.EVENT_ASSISTANT, "failed", 500, "Gagal"),
+            withText(6, ChatEventRow.EVENT_ASSISTANT, "cancelled", 600, "Batal", role = "user"),
+            withText(7, ChatEventRow.EVENT_ASSISTANT, "completed", 250, "   "),
+        )
+        val picked = PreviewPicker.latest(events)!!
+        assertEquals("Jawaban satu", picked.text)
+        assertEquals(200L, picked.timestampMs)
+
+        // Newer visible user message becomes the latest preview; ties break by seq.
+        val withUser = events + withText(8, ChatEventRow.EVENT_USER, null, 700, "Pertanyaan baru", role = "user")
+        assertEquals("Pertanyaan baru", PreviewPicker.latest(withUser)!!.text)
+        assertEquals(700L, PreviewPicker.latest(withUser)!!.timestampMs)
+
+        val tie = listOf(
+            withText(2, ChatEventRow.EVENT_ASSISTANT, "completed", 200, "Lama"),
+            withText(3, ChatEventRow.EVENT_ASSISTANT, "done", 200, "Baru"),
+        )
+        assertEquals("Baru", PreviewPicker.latest(tie)!!.text)
+
+        assertNull(PreviewPicker.latest(emptyList()))
+        assertNull(PreviewPicker.latest(events.filter { it.seq in 3L..7L }))
     }
 
     // ------------------------------------------------------------------ planning
@@ -142,6 +237,7 @@ class ChatEventParserTest {
         event: String = ChatEventRow.EVENT_ASSISTANT,
         role: String? = "assistant",
         commentary: Boolean = false,
+        text: String? = null,
     ) = ChatEventRow(
         seq = seq,
         eventName = event,
@@ -150,6 +246,7 @@ class ChatEventParserTest {
         status = status,
         commentary = commentary,
         timestampMs = ts,
+        text = text,
     )
 
     @Test

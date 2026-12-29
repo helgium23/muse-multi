@@ -1,5 +1,6 @@
 package id.musemulti.app.domain
 
+import android.app.job.JobScheduler
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import app.cash.turbine.test
@@ -10,6 +11,8 @@ import id.musemulti.app.core.Lang
 import id.musemulti.app.data.db.SessionStates
 import id.musemulti.app.domain.usecase.AppInfoProvider
 import id.musemulti.app.domain.usecase.SetShowCirclesUseCase
+import id.musemulti.app.notifications.PreviewSyncJobService
+import id.musemulti.app.notifications.PreviewSyncScheduler
 import id.musemulti.app.session.ActivitySnapshot
 import id.musemulti.app.session.PermissionPayload
 import id.musemulti.app.session.PreviewPayload
@@ -26,6 +29,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.io.File
 import kotlin.time.Duration.Companion.seconds
@@ -295,7 +299,7 @@ class RefreshAndObserveTest {
     }
 
     @Test
-    fun `RefreshActivity clamps unread keeps tokens when snapshot has none and clears empty preview`(): Unit = runBlocking {
+    fun `RefreshActivity clamps unread keeps tokens when snapshot has none and preserves preview when snapshot preview is null`(): Unit = runBlocking {
         val env = newEnv()
         try {
             env.seedAccount("a", name = "Studio", order = 0, tokens = 480, unread = 5, preview = "Lama", previewAt = 1_000L, activityFetchedAt = 10L)
@@ -304,13 +308,167 @@ class RefreshAndObserveTest {
             // Live chat page has no token element: tokens come from RefreshUsageUseCase and must survive.
             assertThat(row.tokens).isEqualTo(480)
             assertThat(row.unreadCount).isEqualTo(9999)
-            assertThat(row.previewText).isNull()
-            assertThat(row.previewAt).isNull()
+            // The live chat page also exposes no preview element; the gateway snippet must survive.
+            assertThat(row.previewText).isEqualTo("Lama")
+            assertThat(row.previewAt).isEqualTo(1_000L)
             // A legacy/fixture DOM token element still overrides the stored balance.
             env.refreshActivity.invoke("a", snap(tokens = 0, unread = -5, permission = null, preview = null), 30L).ok()
             row = env.db.accountDao().getById("a")!!
             assertThat(row.tokens).isEqualTo(0)
             assertThat(row.unreadCount).isEqualTo(0)
+            assertThat(row.previewText).isEqualTo("Lama")
+            assertThat(row.previewAt).isEqualTo(1_000L)
+        } finally {
+            env.close()
+        }
+    }
+
+    @Test
+    fun `RecordAccountPreview stores cleaned snippet increments unread and ignores older or blank updates`(): Unit = runBlocking {
+        val env = newEnv()
+        try {
+            env.clock.now = 50_000L
+            env.seedAccount("a", name = "Studio", unread = 1)
+            env.recordPreview.invoke("a", "  Halo\n\ndunia\u200E  ", 45_000L, unreadDelta = 2).ok()
+            var row = env.db.accountDao().getById("a")!!
+            assertThat(row.previewText).isEqualTo("Halo dunia")
+            assertThat(row.previewAt).isEqualTo(45_000L)
+            assertThat(row.unreadCount).isEqualTo(3)
+            assertThat(row.updatedAt).isEqualTo(50_000L)
+
+            // Identical preview with no unread delta is a true no-op (no Room write).
+            env.clock.now = 51_000L
+            env.recordPreview.invoke("a", "Halo dunia", 45_000L).ok()
+            row = env.db.accountDao().getById("a")!!
+            assertThat(row.updatedAt).isEqualTo(50_000L)
+            assertThat(row.unreadCount).isEqualTo(3)
+
+            // Older snippet (e.g. a late session-list poll) cannot regress the stored preview.
+            env.recordPreview.invoke("a", "Pesan lama", 40_000L).ok()
+            row = env.db.accountDao().getById("a")!!
+            assertThat(row.previewText).isEqualTo("Halo dunia")
+            assertThat(row.previewAt).isEqualTo(45_000L)
+
+            // Equal timestamp accepts newer text.
+            env.recordPreview.invoke("a", "Halo dunia lagi", 45_000L).ok()
+            row = env.db.accountDao().getById("a")!!
+            assertThat(row.previewText).isEqualTo("Halo dunia lagi")
+
+            // Newer timestamp replaces text without touching unread when delta is zero.
+            env.recordPreview.invoke("a", "Pesan baru", 49_000L).ok()
+            row = env.db.accountDao().getById("a")!!
+            assertThat(row.previewText).isEqualTo("Pesan baru")
+            assertThat(row.previewAt).isEqualTo(49_000L)
+            assertThat(row.unreadCount).isEqualTo(3)
+
+            // Blank text is ignored, and a future timestamp is clamped to now.
+            env.recordPreview.invoke("a", "   ", 60_000L, unreadDelta = 5).ok()
+            row = env.db.accountDao().getById("a")!!
+            assertThat(row.previewText).isEqualTo("Pesan baru")
+            assertThat(row.unreadCount).isEqualTo(3)
+            env.clock.now = 60_000L
+            env.recordPreview.invoke("a", "Masa depan", 60_000L + 6 * 60_000L, unreadDelta = 1).ok()
+            row = env.db.accountDao().getById("a")!!
+            assertThat(row.previewText).isEqualTo("Masa depan")
+            assertThat(row.previewAt).isEqualTo(60_000L)
+            assertThat(row.unreadCount).isEqualTo(4)
+        } finally {
+            env.close()
+        }
+    }
+
+    @Test
+    fun `RecordAccountPreview truncates long text without splitting code points and skips non-active accounts`(): Unit = runBlocking {
+        val env = newEnv()
+        try {
+            env.clock.now = 10_000L
+            env.seedAccount("a", name = "Aktif", state = SessionStates.ACTIVE)
+            env.seedAccount("b", name = "Keluar", state = SessionStates.NEEDS_LOGIN, unread = 4, preview = "Tetap", previewAt = 5_000L)
+            val long = "a".repeat(159) + "\uD83D\uDE00" + "z".repeat(20)
+            env.recordPreview.invoke("a", long, 9_000L).ok()
+            val row = env.db.accountDao().getById("a")!!
+            // 160 code points (159 ASCII + one surrogate pair) => 161 UTF-16 chars, no split pair.
+            assertThat(row.previewText!!.codePointCount(0, row.previewText!!.length)).isEqualTo(160)
+            assertThat(row.previewText!!.length).isEqualTo(161)
+            assertThat(row.previewText!!.endsWith("\uD83D\uDE00")).isTrue()
+
+            env.recordPreview.invoke("b", "Tidak boleh", 9_500L, unreadDelta = 2).ok()
+            val b = env.db.accountDao().getById("b")!!
+            assertThat(b.previewText).isEqualTo("Tetap")
+            assertThat(b.unreadCount).isEqualTo(4)
+            assertThat(b.previewAt).isEqualTo(5_000L)
+        } finally {
+            env.close()
+        }
+    }
+
+    @Test
+    fun `RecordAccountPreview replaces legacy DOM preview with older gateway snippet then keeps gateway ordering`(): Unit = runBlocking {
+        val env = newEnv()
+        try {
+            env.clock.now = 60_000L
+            // Legacy DOM preview: client timestamp 50s, marked as not gateway-sourced.
+            env.seedAccount("a", name = "Studio", preview = "Basi", previewAt = 50_000L, previewFromGateway = false)
+            env.recordPreview.invoke("a", "Snippet gateway", 40_000L).ok()
+            var row = env.db.accountDao().getById("a")!!
+            assertThat(row.previewText).isEqualTo("Snippet gateway")
+            assertThat(row.previewAt).isEqualTo(40_000L)
+            assertThat(row.previewFromGateway).isTrue()
+
+            // Now gateway ordering applies: older server timestamps no longer regress the preview.
+            env.recordPreview.invoke("a", "Gateway lebih lama", 30_000L).ok()
+            row = env.db.accountDao().getById("a")!!
+            assertThat(row.previewText).isEqualTo("Snippet gateway")
+            assertThat(row.previewAt).isEqualTo(40_000L)
+            assertThat(row.previewFromGateway).isTrue()
+
+            // Identical gateway preview is a no-op.
+            env.clock.now = 61_000L
+            env.recordPreview.invoke("a", "Snippet gateway", 40_000L).ok()
+            assertThat(env.db.accountDao().getById("a")!!.updatedAt).isEqualTo(60_000L)
+        } finally {
+            env.close()
+        }
+    }
+
+    @Test
+    fun `PreviewSyncScheduler schedules persisted 15-minute job only when notifications are off`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val jobScheduler = context.getSystemService(JobScheduler::class.java)
+        val shadow = shadowOf(jobScheduler)
+
+        PreviewSyncScheduler.update(context, notificationsEnabled = false)
+        val job = shadow.getPendingJob(0x4D5601)
+        assertThat(job).isNotNull()
+        assertThat(job.service.className).isEqualTo(PreviewSyncJobService::class.java.name)
+        assertThat(job.isPeriodic).isTrue()
+        assertThat(job.intervalMillis).isEqualTo(15 * 60 * 1000L)
+        assertThat(job.isPersisted).isTrue()
+
+        // Idempotent while already scheduled.
+        PreviewSyncScheduler.update(context, notificationsEnabled = false)
+        assertThat(shadow.getPendingJob(0x4D5601)).isNotNull()
+
+        // Turning notifications on cancels the background preview job (FGS watcher takes over).
+        PreviewSyncScheduler.update(context, notificationsEnabled = true)
+        assertThat(shadow.getPendingJob(0x4D5601)).isNull()
+    }
+
+    @Test
+    fun `OpenSession clears unread count while keeping preview and state`(): Unit = runBlocking {
+        val env = newEnv()
+        try {
+            env.clock.now = 42_000L
+            env.seedAccount("a", name = "Studio", state = SessionStates.ACTIVE, unread = 3, preview = "Halo", previewAt = 7_000L, isNew = true)
+            val req = env.openSession.invoke("a").ok()
+            assertThat(req.accountId).isEqualTo("a")
+            val row = env.db.accountDao().getById("a")!!
+            assertThat(row.unreadCount).isEqualTo(0)
+            assertThat(row.previewText).isEqualTo("Halo")
+            assertThat(row.previewAt).isEqualTo(7_000L)
+            assertThat(row.isNew).isFalse()
+            assertThat(row.lastOpenedAt).isEqualTo(42_000L)
+            assertThat(row.sessionState).isEqualTo(SessionStates.ACTIVE)
         } finally {
             env.close()
         }

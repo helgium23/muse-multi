@@ -35,6 +35,12 @@ data class AccountEntity(
     val pinIndex: Int? = null,
     /** User renamed this account manually; detected identity must never overwrite the name. */
     val nameLocked: Boolean = false,
+    /**
+     * Preview came from the read-only gateway sync (server timestamp) rather than the legacy
+     * DOM scrape (client timestamp). Legacy DOM previews may be replaced by an older gateway
+     * snippet, which lets upgrades heal stale/poisoned preview timestamps.
+     */
+    val previewFromGateway: Boolean = false,
 )
 
 object SessionStates {

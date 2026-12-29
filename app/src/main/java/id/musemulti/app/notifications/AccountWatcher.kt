@@ -158,6 +158,12 @@ internal data class WatcherPolicy(
     val discoveryLimit: Int = 20,
 )
 
+internal data class WatcherPreview(
+    val text: String,
+    val atMs: Long,
+    val unreadDelta: Int = 0,
+)
+
 internal class WatcherDisconnected(reason: String) : Exception(reason)
 
 /**
@@ -176,6 +182,7 @@ internal class AccountWatcher(
     private val accountInfo: suspend () -> WatcherAccount?,
     private val isSuppressed: (String) -> Boolean,
     private val deliver: suspend (WatcherAccount, Long) -> Unit,
+    private val onPreview: suspend (WatcherPreview) -> Unit = {},
     private val clock: () -> Long = { System.currentTimeMillis() },
     private val policy: WatcherPolicy = WatcherPolicy(),
     private val log: (String) -> Unit = {},
@@ -298,24 +305,51 @@ internal class AccountWatcher(
                     if (seen.markIfNew(row.eventKey())) {
                         // Completed reply: notify now and schedule a sweep so history cursors catch up.
                         sweepTrigger.trySend(Unit)
-                        deliverSafe(info, row.timestampMs)
+                        val delivered = deliverSafe(info, row.timestampMs)
+                        row.text?.takeIf { it.isNotBlank() }?.let { text ->
+                            emitPreview(
+                                WatcherPreview(
+                                    text = text,
+                                    atMs = row.timestampMs.takeIf { it > 0 } ?: clock(),
+                                    unreadDelta = if (delivered) 1 else 0,
+                                ),
+                            )
+                        }
                     }
                 }
                 // Drafts/deltas are ignored; completion arrives as a completed message.assistant event
                 // or via the periodic history sweep.
             }
-            row.eventName == ChatEventRow.EVENT_USER -> Unit
+            row.eventName == ChatEventRow.EVENT_USER -> {
+                if (!row.commentary) {
+                    row.text?.takeIf { it.isNotBlank() }?.let { text ->
+                        emitPreview(WatcherPreview(text, row.timestampMs.takeIf { it > 0 } ?: clock(), 0))
+                    }
+                }
+            }
             row.eventName.startsWith("delta.") -> Unit
             row.eventName in IGNORED_EVENTS -> Unit
             else -> sweepTrigger.trySend(Unit)
         }
     }
 
-    private suspend fun deliverSafe(info: WatcherAccount, timestampMs: Long) {
-        if (isSuppressed(accountId)) return
-        val fresh = accountInfo() ?: return
+    private suspend fun deliverSafe(info: WatcherAccount, timestampMs: Long): Boolean {
+        if (isSuppressed(accountId)) return false
+        val fresh = accountInfo() ?: return false
         val ts = if (timestampMs > 0) timestampMs else clock()
         deliver(fresh, ts)
+        return true
+    }
+
+    private suspend fun emitPreview(preview: WatcherPreview) {
+        try {
+            onPreview(preview)
+        } catch (c: CancellationException) {
+            throw c
+        } catch (e: Exception) {
+            // Never log preview text; only the failure class.
+            log("preview update failed (${e.javaClass.simpleName})")
+        }
     }
 
     private suspend fun syncAndPersist(session: GatewaySession, cursorMap: MutableMap<String, Long>, info: WatcherAccount) {
@@ -337,6 +371,13 @@ internal class AccountWatcher(
         if (!resp.ok) throw MuseGatewayException("sessions_http_${resp.status}")
         val rows = MuseChatParser.parseSessions(resp.json())
             ?: throw MuseGatewayException("sessions_bad_json")
+        // The primary session row carries Muse's own latest-message snippet. It updates the local
+        // Home preview silently (no unread increment; new live messages add unread separately).
+        rows.filter { it.isPrimary && !it.archived && !it.snippet.isNullOrBlank() }
+            .maxByOrNull { it.updatedAtMs }
+            ?.let { primary ->
+                emitPreview(WatcherPreview(primary.snippet!!, primary.updatedAtMs, 0))
+            }
         val sides = rows.filter { !it.isPrimary && !it.archived && it.sessionId.isNotBlank() }.distinctBy { it.sessionId }
 
         syncSession(session, cursorMap, SessionKeys.MAIN, sessionId = null, info)
@@ -366,6 +407,17 @@ internal class AccountWatcher(
                 )
                 for (k in plan.markSeen) seen.remember(k)
                 cursorMap[key] = plan.newCursor
+                if (key == SessionKeys.MAIN) {
+                    PreviewPicker.latest(page.events)?.let { candidate ->
+                        emitPreview(
+                            WatcherPreview(
+                                text = candidate.text,
+                                atMs = candidate.timestampMs.takeIf { it > 0 } ?: clock(),
+                                unreadDelta = 0,
+                            ),
+                        )
+                    }
+                }
                 return
             }
             // Newly discovered side session while the watcher is already running.
@@ -378,7 +430,7 @@ internal class AccountWatcher(
                 nowMs = clock(),
                 isSeen = { k -> seen.contains(k) },
             )
-            applyPlan(plan, page.events, info)
+            applyPlan(plan, page.events, info, cursorBefore = 0L)
             cursorMap[key] = plan.newCursor
             return
         }
@@ -391,13 +443,19 @@ internal class AccountWatcher(
             nowMs = clock(),
             isSeen = { k -> seen.contains(k) },
         )
-        applyPlan(plan, events, info)
+        applyPlan(plan, events, info, cursorBefore = existing)
         if (plan.newCursor != existing) {
             cursorMap[key] = plan.newCursor
         }
     }
 
-    private suspend fun applyPlan(plan: PollPlan, events: List<ChatEventRow>, info: WatcherAccount) {
+    private suspend fun applyPlan(
+        plan: PollPlan,
+        events: List<ChatEventRow>,
+        info: WatcherAccount,
+        cursorBefore: Long,
+    ) {
+        var deliveredCount = 0
         if (plan.notify.isNotEmpty()) {
             val tsBySeq = HashMap<Long, Long>()
             for (row in events) {
@@ -409,11 +467,21 @@ internal class AccountWatcher(
             }
             for (det in plan.notify) {
                 if (seen.markIfNew(det.key)) {
-                    deliverSafe(info, tsBySeq[det.seq] ?: 0L)
+                    if (deliverSafe(info, tsBySeq[det.seq] ?: 0L)) deliveredCount++
                 }
             }
         }
         for (k in plan.markSeen) seen.remember(k)
+        val fresh = events.filter { it.seq > cursorBefore }
+        PreviewPicker.latest(fresh)?.let { candidate ->
+            emitPreview(
+                WatcherPreview(
+                    text = candidate.text,
+                    atMs = candidate.timestampMs.takeIf { it > 0 } ?: clock(),
+                    unreadDelta = deliveredCount,
+                ),
+            )
+        }
     }
 
     private suspend fun pollHistory(session: GatewaySession, sessionId: String?, cursor: Long): List<ChatEventRow> {

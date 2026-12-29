@@ -12,6 +12,7 @@ import id.musemulti.app.core.Lang
 import id.musemulti.app.core.NameSuggester
 import id.musemulti.app.core.NameValidation
 import id.musemulti.app.core.RollbackException
+import id.musemulti.app.core.Texts
 import id.musemulti.app.core.ToastKey
 import id.musemulti.app.core.UiText
 import id.musemulti.app.core.ValidationCode
@@ -403,7 +404,7 @@ class OpenSessionUseCase(
         runTx(db) {
             val acc = db.accountDao().getById(accountId) ?: throw RollbackException(AppError.NotFound)
             val now = clock.now()
-            db.accountDao().upsert(acc.copy(lastOpenedAt = now, isNew = false, updatedAt = now))
+            db.accountDao().upsert(acc.copy(lastOpenedAt = now, isNew = false, unreadCount = 0, updatedAt = now))
             SessionRequest(
                 accountId = acc.id,
                 profileName = acc.profileName,
@@ -532,6 +533,66 @@ class ObservePickCandidatesUseCase(
 
 // ---------------------------------------------------------------------------
 // Activity refresh (contract §3.4). Depends on session.ActivitySnapshot.
+/**
+ * Persists a latest-message snippet for the Home row, sourced from the read-only Muse gateway
+ * (session-list snippet or completed message text). Only local Room state is written; nothing is
+ * sent to Muse, logged, or placed in notification bodies.
+ */
+class RecordAccountPreviewUseCase(
+    private val db: AppDatabase,
+    private val clock: Clock,
+    private val gate: ActionGate,
+) {
+    suspend fun invoke(
+        accountId: String,
+        text: String,
+        atMs: Long,
+        unreadDelta: Int = 0,
+    ): AppResult<Unit> = gate.withGate {
+        val clean = Texts.cleanText(text, MAX_PREVIEW_CHARS).trim()
+        if (clean.isEmpty()) return@withGate AppResult.Success(Unit)
+        runTx(db) {
+            val acc = db.accountDao().getById(accountId) ?: throw RollbackException(AppError.NotFound)
+            if (acc.sessionState != SessionStates.ACTIVE) return@runTx Unit
+            val now = clock.now()
+            val ts = when {
+                atMs <= 0L -> now
+                atMs > now + FUTURE_SKEW_MS -> now
+                else -> atMs
+            }
+            val prevAt = acc.previewAt ?: 0L
+            val hasEarlier = !acc.previewText.isNullOrBlank()
+            // Gateway timestamps are server epoch and comparable among themselves; a preview left
+            // by the legacy DOM scrape carries a client timestamp and is always replaceable.
+            val applyText = !hasEarlier || !acc.previewFromGateway || ts >= prevAt
+            val newText = if (applyText) clean else acc.previewText
+            val newAt = if (applyText) ts else acc.previewAt
+            val inc = if (unreadDelta > 0) unreadDelta.coerceAtMost(9999) else 0
+            val newUnread = if (inc > 0) (acc.unreadCount + inc).coerceIn(0, 9999) else acc.unreadCount
+            if (newText == acc.previewText && newAt == acc.previewAt &&
+                newUnread == acc.unreadCount && acc.previewFromGateway
+            ) {
+                return@runTx Unit
+            }
+            db.accountDao().upsert(
+                acc.copy(
+                    previewText = newText,
+                    previewAt = newAt,
+                    unreadCount = newUnread,
+                    previewFromGateway = true,
+                    updatedAt = now,
+                ),
+            )
+        }
+        AppResult.Success(Unit)
+    }
+
+    private companion object {
+        const val MAX_PREVIEW_CHARS = 160
+        const val FUTURE_SKEW_MS = 5 * 60 * 1000L
+    }
+}
+
 // ---------------------------------------------------------------------------
 class RefreshActivityUseCase(
     private val db: AppDatabase,
@@ -565,14 +626,18 @@ class RefreshActivityUseCase(
                 return@runTx Unit
             }
             val newState = SessionStates.ACTIVE
+            val domPreview = snapshot.preview?.takeIf { !it.text.isNullOrBlank() }
             db.accountDao().upsert(
                 acc.copy(
                     // The live chat page exposes no token element, so activity extraction returns
                     // null there; tokens come from RefreshUsageUseCase and must not be wiped here.
                     tokens = snapshot.tokens?.toLong() ?: acc.tokens,
                     unreadCount = snapshot.unread.coerceIn(0, 9999),
-                    previewText = snapshot.preview?.text,
-                    previewAt = snapshot.preview?.at,
+                    // A DOM snapshot without a preview (new Muse page markup) must not erase the
+                    // last snippet persisted by the read-only gateway preview sync.
+                    previewText = domPreview?.text ?: acc.previewText,
+                    previewAt = domPreview?.at ?: acc.previewAt,
+                    previewFromGateway = if (domPreview != null) false else acc.previewFromGateway,
                     activityFetchedAt = fetchedAt,
                     sessionState = newState,
                     updatedAt = now,

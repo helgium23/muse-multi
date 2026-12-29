@@ -208,11 +208,12 @@ class ScriptsAndPollerTest {
         assertThat(extract).contains("data-requested-at")
         assertThat(extract).contains("schema: 1, loggedIn: false")
         assertThat(extract).contains("document.querySelectorAll")
-        // Live muse.ai extraction hooks (2026-12): approval cards + chat log preview.
+        // Live muse.ai extraction hooks (2026-12): approval cards. Preview scraping from the chat
+        // log was removed because it matched unrelated short labels; gateway preview is authoritative.
         assertThat(extract).contains("[data-testid=\"hatch-inline-approval-card\"]")
-        assertThat(extract).contains("[aria-label=\"Chat messages\"]")
-        assertThat(extract).contains(".sr-only")
-        assertThat(extract).contains("Assistant|User")
+        assertThat(extract).contains("[data-preview-text]")
+        assertThat(extract).doesNotContain("Chat messages")
+        assertThat(extract).doesNotContain(".sr-only")
         // Approval extraction: aria-label request name, button-label cleanup, review-in-details skip.
         assertThat(extract).contains("Approval requests? (?:for|including)")
         assertThat(extract).contains("btnLabels")
