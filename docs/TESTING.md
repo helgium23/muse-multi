@@ -9,10 +9,10 @@ yang sudah lulus, serta pengujian yang belum diotomatiskan.
 |---|---|---|
 | **L0** — JVM murni | JUnit 4 + Truth + `kotlinx-coroutines-test` | Lulus (bagian dari `:app:testDebugUnitTest` dan `:tools:publish:test`), termasuk protokol gateway Noise/Protobuf, parser notifikasi/`PollPlanner`, dan `AccountWatcher` |
 | **L1** — Android di JVM | Robolectric 4.14.1 (`@Config(sdk = [35])`), Room in-memory, DataStore file sementara, Compose UI test Tersedia | Lulus untuk use case/domain/data/session + prefs/cursor notifikasi + `nameLocked`; **tes Compose UI & ViewModel belum ditulis** |
-| **L2** — Instrumented | Emulator API 35 + WebView nyata, `androidTest` (`app/src/androidTest`) | `NotifierSmokeTest` **2/2 lulus** di emulator `muse_api35`; `GatewayProbeLiveTest` tersedia untuk probe gateway read-only dengan akun nyata tersimpan (kondisional); `T-INS-01..18` dan `T-CACHE-I-01..04` lainnya masih manual/tertunda |
+| **L2** — Instrumented | Emulator API 35 + WebView nyata, `androidTest` (`app/src/androidTest`) | `NotifierSmokeTest` **2/2 lulus** dan `GatewayProbeLiveTest` **1/1 lulus** di emulator `muse_api35` dengan akun Muse nyata tersimpan (probe read-only, 30 Des 2026); `T-INS-01..18` dan `T-CACHE-I-01..04` lainnya masih manual/tertunda |
 | **L3** — Manual | Emulator `muse_api35` + akun Muse nyata | Smoke test emulator & update online v1.0.0 → v1.0.1 lulus (29 Des 2026); verifikasi DOM + saldo token realtime lulus (29 Des 2026); audit UI/tombol/fungsi lulus (29 Des 2026); **v1.0.5-dev (30 Des 2026):** notifikasi read-only (izin, FGS monitor, boot receiver, baseline senyap, toggle off), migrasi Room v1→v2, layar sesi Muse layar penuh + Back riwayat WebView, deep link notifikasi cold/warm, menu long-press Beranda (pin/rename/hapus + konfirmasi), EN/terang/gelap/font 1,3 diverifikasi di emulator (lihat bagian v1.0.5-dev di bawah) — notifikasi pesan masuk nyata end-to-end & pengiriman pesan nyata belum |
 
-Jumlah tes otomatis: **417 tes `:app` + 11 tes `:tools:publish` = 428 tes, 0 gagal, 0 error, 0 skip** (JVM). L2: **2/2 `NotifierSmokeTest` lulus** (emulator API 35).
+Jumlah tes otomatis: **417 tes `:app` + 11 tes `:tools:publish` = 428 tes, 0 gagal, 0 error, 0 skip** (JVM). L2: **3/3 lulus** (emulator API 35: `NotifierSmokeTest` 2/2 + `GatewayProbeLiveTest` 1/1 dengan akun nyata).
 
 ```powershell
 # semua tes JVM
@@ -26,6 +26,10 @@ Jumlah tes otomatis: **417 tes `:app` + 11 tes `:tools:publish` = 428 tes, 0 gag
 
 # L2 notifier smoke di emulator (build debug + androidTest terpasang)
 adb -s emulator-5554 shell am instrument -w -e class id.musemulti.app.notifications.NotifierSmokeTest `
+  id.musemulti.app.test/androidx.test.runner.AndroidJUnitRunner
+
+# L2 probe gateway live read-only (butuh akun nyata ber-hatch_sess di profil; bukan CI bersih)
+adb -s emulator-5554 shell am instrument -w -e class id.musemulti.app.gateway.GatewayProbeLiveTest `
   id.musemulti.app.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
@@ -82,7 +86,7 @@ dengan `--tests "*T-UND-13*"` / dibaca dari laporan.
 | Tes | Jumlah | Isi / status |
 |---|---:|---|
 | `notifications.NotifierSmokeTest` | 2 | **Lulus 2/2 di emulator `muse_api35` (API 35, 30 Des 2026).** (1) Notifikasi pesan: kanal `muse_messages`, ID `0x4D550000..0x4D55FFFF` (monitor `1001` bukan ID pesan), judul `Akun Uji`, isi generik `Pesan baru masuk`, `when` = timestamp, `contentIntent` ada, `FLAG_AUTO_CANCEL`, tidak membocorkan `hatch_sess`/isi chat; rename via `updateTitleIfActive` memperbarui judul + isi EN tanpa mengubah `when`; `cancelMessage` menghapus. (2) Notifikasi monitor: kanal `muse_monitor`, judul `Muse Multi`, teks `Memantau 1 akun` → `Monitoring 2 accounts` → `Waiting for an active account`, ongoing + only-alert-once. |
-| `gateway.GatewayProbeLiveTest` | 1 | Probe gateway read-only terhadap akun Muse nyata tersimpan di emulator: baca cookie profil ke memori di main thread (tidak dicatat), `GatewayProbe` → handshake Noise, `chat.unread_count`, `sessions.list`, `chat.history` utama/side, `chat.subscribe` + minimal 1 record; log hanya `ProbeSummary` aman. **Kondisional**: butuh profil nyata ber-`hatch_sess`; bukan untuk CI bersih. |
+| `gateway.GatewayProbeLiveTest` | 1 | **Lulus 1/1 di emulator `muse_api35` dengan akun Muse nyata tersimpan (30 Des 2026, 21,7 dtk).** Probe read-only: cookie profil dibaca ke memori di main thread (tidak dicatat), `authOk=true`, WebSocket terbuka, handshake Noise sukses; `chat.unread_count` HTTP 200 (1), `sessions.list` HTTP 200 (1 sesi), `chat.history` utama HTTP 200 (3 event; side `null` karena tidak ada sesi side), `chat.subscribe` HTTP 200 (5 record: `model_lock.updated`, `agent.status`, `task.status`, `approvals.snapshot`); `error=null`. Log hanya `ProbeSummary` aman tanpa cookie/isi chat. **Kondisional**: butuh profil nyata ber-`hatch_sess`; bukan untuk CI bersih. |
 
 ## Catatan implementasi tes (L0/L1)
 
@@ -217,6 +221,7 @@ Semua tangkapan layar & dump UI diperiksa; logcat bersih dari `FATAL EXCEPTION`.
 5. **Menu long-press Beranda** — tahan lama pada baris akun dan lingkaran avatar membuka sheet `AKUN` → `Muse` → `Sematkan`/`Lepas Sematan` (dinamis), `Ubah Nama`, `Hapus Akun` (merah), `Batal`. Pin menampilkan tag `Disematkan` + toast/`Urungkan` (`Muse disematkan ke atas`); Lepas Sematan mengembalikan urutan (`Muse dilepas dari pin`). Dialog Ubah Nama memvalidasi input kosong (`Nama tidak boleh kosong.`), menyimpan nama valid, dan judul notifikasi aktif mengikuti nama baru (L2). Hapus Akun membuka dialog konfirmasi 1 akun (`Hapus Muse?`, `Batal` / `Hapus 1 Akun`) dan dibatalkan via `Batal` sehingga akun nyata tetap utuh; alur konfirmasi + undo 5 dtk tidak dijalankan pada akun nyata tunggal (tercakup tes undo L1). Long-press hanya dipasang di Beranda; `ChatScreen` tidak memasang handler long-press sehingga gestur tetap milik WebView.
 6. **Tampilan & bahasa** — Pengaturan bagian Notifikasi diperiksa dalam EN tema terang (baris `Message Notifications`, `Open Notification Settings` saat izin belum ada) dan ID tema gelap; sheet menu akun & dialog Ubah Nama diperiksa pada `font_scale` 1,3 tanpa teks terpotong/tumpang tindih; `font_scale`, bahasa, dan tema dikembalikan ke 1.0 / Indonesia / gelap.
 7. **Tes JVM** — 417 tes `:app` + 11 tes `:tools:publish` = **428 tes lulus, 0 gagal, 0 error, 0 skip**; `assembleDebug` + `assembleDebugAndroidTest` hijau.
+8. **L2 gateway live read-only** — `GatewayProbeLiveTest` lulus 1/1 di emulator dengan akun Muse nyata `ACTIVE` (30 Des 2026): handshake Noise, `chat.unread_count`, `sessions.list`, `chat.history`, dan `chat.subscribe` semuanya HTTP 200; subscribe mengalirkan 5 record nyata (event non-pesan) tanpa error; tidak ada cookie/token/isi chat yang dicatat. `NotifierSmokeTest` dijalankan ulang pada hari yang sama dan tetap lulus 2/2.
 
 **Belum diverifikasi untuk v1.0.5-dev**
 - Notifikasi pesan masuk nyata end-to-end dari pesan assistant baru yang benar-benar masuk ke akun nyata (baseline senyap, event subscribe, dan unit/instrumented notifier sudah teruji, tetapi tidak ada pesan masuk eksternal selama pengujian); pengetukan notifikasi dari shade sistem (deep link diuji lewat intent `am start` yang setara).
