@@ -213,6 +213,52 @@ object TokenFormatter {
         }
     }
 
+    /**
+     * Compact token number for pills: billions -> "3,99B"/"3.99B",
+     * millions -> "482,43M"/"482.43M", below one million -> grouped integer ("1.275"/"1,275").
+     * Rounded half-up to two decimals; trailing zeros are dropped.
+     */
+    fun formatCompact(n: Long?, lang: Lang): String? {
+        if (n == null) return null
+        val abs = kotlin.math.abs(n)
+        val groupSep = if (lang == Lang.EN) ',' else '.'
+        val decSep = if (lang == Lang.EN) '.' else ','
+        val sign = if (n < 0L) "-" else ""
+        if (abs < 1_000_000L) return sign + groupThousands(abs, groupSep)
+        if (abs >= 1_000_000_000L) {
+            val (whole, frac) = scaled(abs, 1_000_000_000L)
+            return sign + scaledLabel(whole, frac, "B", groupSep, decSep)
+        }
+        val (mWhole, mFrac) = scaled(abs, 1_000_000L)
+        return if (mWhole >= 1_000L) {
+            val (whole, frac) = scaled(abs, 1_000_000_000L)
+            sign + scaledLabel(whole, frac, "B", groupSep, decSep)
+        } else {
+            sign + scaledLabel(mWhole, mFrac, "M", groupSep, decSep)
+        }
+    }
+
+    private fun scaled(value: Long, scale: Long): Pair<Long, Long> {
+        var whole = value / scale
+        var frac = ((value % scale) * 100 + scale / 2) / scale
+        if (frac >= 100L) {
+            whole += 1
+            frac = 0
+        }
+        return whole to frac
+    }
+
+    private fun scaledLabel(whole: Long, frac: Long, unit: String, groupSep: Char, decSep: Char): String = buildString {
+        append(groupThousands(whole, groupSep))
+        if (frac != 0L) {
+            append(decSep)
+            append((frac / 10).toInt())
+            val last = (frac % 10).toInt()
+            if (last != 0) append(last)
+        }
+        append(unit)
+    }
+
     fun groupThousands(value: Long, sep: Char): String {
         val neg = value < 0
         val digits = kotlin.math.abs(value).toString()

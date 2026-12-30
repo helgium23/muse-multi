@@ -234,6 +234,28 @@ class TextingTest {
     }
 
     @Test
+    fun `T-I18N-03c compact token formatter uses million and billion units`() {
+        assertThat(TokenFormatter.formatCompact(null, Lang.ID)).isNull()
+        assertThat(TokenFormatter.formatCompact(0, Lang.ID)).isEqualTo("0")
+        assertThat(TokenFormatter.formatCompact(480, Lang.ID)).isEqualTo("480")
+        assertThat(TokenFormatter.formatCompact(1_275, Lang.ID)).isEqualTo("1.275")
+        assertThat(TokenFormatter.formatCompact(1_275, Lang.EN)).isEqualTo("1,275")
+        assertThat(TokenFormatter.formatCompact(1_000_000, Lang.ID)).isEqualTo("1M")
+        assertThat(TokenFormatter.formatCompact(1_000_000, Lang.EN)).isEqualTo("1M")
+        assertThat(TokenFormatter.formatCompact(1_500_000, Lang.ID)).isEqualTo("1,5M")
+        assertThat(TokenFormatter.formatCompact(1_500_000, Lang.EN)).isEqualTo("1.5M")
+        assertThat(TokenFormatter.formatCompact(482_428_325, Lang.ID)).isEqualTo("482,43M")
+        assertThat(TokenFormatter.formatCompact(482_428_325, Lang.EN)).isEqualTo("482.43M")
+        assertThat(TokenFormatter.formatCompact(964_040_975, Lang.ID)).isEqualTo("964,04M")
+        assertThat(TokenFormatter.formatCompact(1_000_000_000, Lang.ID)).isEqualTo("1B")
+        assertThat(TokenFormatter.formatCompact(3_992_955_550L, Lang.ID)).isEqualTo("3,99B")
+        assertThat(TokenFormatter.formatCompact(3_992_955_550L, Lang.EN)).isEqualTo("3.99B")
+        assertThat(TokenFormatter.formatCompact(4_000_000_000L, Lang.EN)).isEqualTo("4B")
+        assertThat(TokenFormatter.formatCompact(999_999_999L, Lang.ID)).isEqualTo("1B")
+        assertThat(TokenFormatter.formatCompact(-1_250_000, Lang.EN)).isEqualTo("-1.25M")
+    }
+
+    @Test
     fun `T-I18N-05 plural labels and group summary`() {
         assertThat(ToastTemplates.ofAccounts(0, Lang.ID)).isEqualTo("0 akun")
         assertThat(ToastTemplates.ofAccounts(1, Lang.ID)).isEqualTo("1 akun")

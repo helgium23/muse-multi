@@ -20,10 +20,11 @@ dengan manifest bertanda tangan Ed25519.
 - **Login di situs resmi** — WebView membuka `https://muse.ai/`; tidak ada form kata sandi buatan
   aplikasi, tidak ada `addJavascriptInterface`, tidak ada pembacaan kredensial. Login sekali per akun;
   sesi berikutnya memakai cookie profil tersebut.
-- **Beranda** — daftar akun dan grup, chip token, lingkaran status, badge belum dibaca, pratinjau
+- **Beranda** — daftar akun dan grup, garis pembatas antarbaris, chip token ringkas (`M`/`B`) di
+  kanan nama, lingkaran status, badge belum dibaca, pratinjau
   (izin tertunda → pesan belum dibaca → aktivitas terakhir), pencarian, mode Tandai (pilih banyak akun
   untuk pin/pindah/hapus), dan menu **long-press** pada baris/lingkaran akun (Sematkan/Lepas Sematan,
-  Ubah Nama, Hapus Akun dengan konfirmasi; undo 5 dtk).
+  Ubah Nama, Hapus Akun dengan konfirmasi; undo 5 dtk). Waktu relatif selalu rata kanan di baris nama.
 - **Grup** — buat grup, tambah/keluarkan anggota, hapus grup; anggota tetap punya urutan dan pin sendiri.
 - **Undo global 5 detik** — satu slot undo untuk aksi hapus akun, pin/unpin, pindah akun, buat grup,
   tambah anggota, dan hapus grup; aksi dipanggil lewat `ActionGate` agar konsisten.
@@ -50,8 +51,9 @@ dengan manifest bertanda tangan Ed25519.
 - **Ubah nama terkunci** — nama akun yang diubah manual (`nameLocked`, Room v2) tidak ditimpa otomatis
   oleh login cepat. Room v3 menambahkan `previewFromGateway` agar urutan timestamp pratinjau gateway
   konsisten dan pratinjau lama hasil scrape DOM dapat diganti otomatis.
-- **Saldo token realtime** — chip token (mis. `⚡ 3.992.955.550 token`) tampil di Beranda dan ringkasan
-  Grup. Saldo dibaca dari server action langganan Muse (`fetchSubscriptionAction`) lewat `fetch`
+- **Saldo token realtime** — chip token ringkas tampil di kanan nama akun Beranda dan ringkasan Grup
+  dengan satuan `M`/`B` (mis. `⚡ 3,99B` / `⚡ 482,43M`; di bawah 1 juta tetap dikelompokkan, mis.
+  `1.275`; teks aksesibilitas tetap saldo penuh `3.992.955.550 token`). Saldo dibaca dari server action langganan Muse (`fetchSubscriptionAction`) lewat `fetch`
   same-origin di WebView sesi yang sedang terlihat (cookie tidak pernah disalin keluar), dikonversi
   `25 × unit top-up`, diperbarui tiap ~5–6 dtk selama layar sesi layar penuh terbuka; nilai terakhir
   tetap tersimpan saat layar ditinggalkan atau permintaan gagal. Bila Muse deploy ulang dan action id
@@ -104,8 +106,8 @@ MockWebServer staging). Release build mematikan flag tersebut.
 .\gradlew.bat :tools:publish:test --tests "id.musemulti.publish.PublisherTest"
 ```
 
-Status terakhir: **430 tes `:app` + 11 tes `:tools:publish` = 441 tes lulus, 0 gagal** (30 Des 2026,
-v1.0.6). L2 di emulator: `NotifierSmokeTest` 2/2 + `GatewayProbeLiveTest` 1/1 lulus. Audit UI,
+Status terakhir: **431 tes `:app` + 11 tes `:tools:publish` = 442 tes lulus, 0 gagal** (30 Des 2026,
+v1.0.7-dev). L2 di emulator: `NotifierSmokeTest` 2/2 + `GatewayProbeLiveTest` 1/1 lulus. Audit UI,
 tombol, dan fungsi (29 Des 2026) memperbaiki sejumlah temuan (state updater, validasi per-field, undo
 `isNew`, retry login, tombol sibuk, aksesibilitas); rincian di [`docs/TESTING.md`](docs/TESTING.md). Rincian per kelas,
 pemetaan ID tes ke `PLAN-BACKEND.md`, batasan, dan rencana L2/L3 ada di [`docs/TESTING.md`](docs/TESTING.md).
@@ -214,7 +216,7 @@ di build debug.
 |---|---|
 | B0 Spyke & persiapan emulator | Selesai untuk emulator (`muse_api35`, WebView 124.0.6367.219, `MULTI_PROFILE` didukung); DOM `muse.ai` nyata terverifikasi 29 Des 2026 untuk shell "hatch" → selector v2 (lihat `docs/SPIKE-REPORT.md` §4) |
 | B1–B5 | Selesai: scaffold, backend, engine sesi, updater, UI lengkap; build & smoke test emulator lulus |
-| B6 Tes L0/L1 + tool publish | Selesai: 441 tes lulus (430 `:app` + 11 `:tools:publish`), termasuk gateway Noise, parser/watcher notifikasi, `nameLocked`, `previewFromGateway`/`RecordAccountPreview`/`PreviewSyncScheduler`; L2 `NotifierSmokeTest` 2/2 + `GatewayProbeLiveTest` 1/1 lulus di emulator dengan akun Muse nyata; sisa `T-INS-*`, tes Compose UI, `T-PERF-01` belum |
+| B6 Tes L0/L1 + tool publish | Selesai: 442 tes lulus (431 `:app` + 11 `:tools:publish`), termasuk gateway Noise, parser/watcher notifikasi, `nameLocked`, `previewFromGateway`/`RecordAccountPreview`/`PreviewSyncScheduler`, `TokenFormatter.formatCompact` M/B; L2 `NotifierSmokeTest` 2/2 + `GatewayProbeLiveTest` 1/1 lulus di emulator dengan akun Muse nyata; sisa `T-INS-*`, tes Compose UI, `T-PERF-01` belum |
 | B7 Rilis | Sebagian: repo GitHub publik <https://github.com/helgium23/muse-multi>, keystore rilis + kunci update (folder `kunci/`), signingConfig, URL & kunci publik update, skrip rilis, GitHub Releases (v1.0.0 baseline, v1.0.1, v1.0.2, v1.0.3 saldo token realtime, v1.0.4 perbaikan audit UI/tombol/fungsi, v1.0.5 notifikasi realtime read-only + sesi Muse layar penuh + menu akun long-press, v1.0.6 top bar ringkas + safe area layar sesi + pratinjau Home selalu realtime), update online v1.0.0 → v1.0.1 terbukti di emulator (cek otomatis, unduh, verifikasi, izin, pasang), dan DOM akun Muse nyata terverifikasi (deteksi login, ekstraksi pratinjau, saldo token realtime, kontrak skrip izin/komposer). Belum: notifikasi pesan masuk nyata end-to-end, pengiriman chat nyata, login Meta popup/SSO, staging OEM, sisa L2 `T-INS-*`/`T-CACHE-I-*`, tes Compose UI, pemasangan OTA v1.0.6 di emulator |
 
 Riwayat git ada di branch `main` (repo publik di atas); folder `kunci/` dan `dist/` tidak di-commit.

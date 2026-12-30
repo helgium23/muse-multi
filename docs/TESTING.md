@@ -10,9 +10,9 @@ yang sudah lulus, serta pengujian yang belum diotomatiskan.
 | **L0** - JVM murni | JUnit 4 + Truth + `kotlinx-coroutines-test` | Lulus (bagian dari `:app:testDebugUnitTest` dan `:tools:publish:test`), termasuk protokol gateway Noise/Protobuf, parser notifikasi/`PollPlanner`, `AccountWatcher`, `PreviewPicker`/`PreviewSyncer`, dan `MuseScripts` (tanpa scraping `.sr-only`) |
 | **L1** - Android di JVM | Robolectric 4.14.1 (`@Config(sdk = [35])`), Room in-memory, DataStore file sementara, `ShadowJobScheduler`, Compose UI test Tersedia | Lulus untuk use case/domain/data/session + prefs/cursor notifikasi + `nameLocked` + `previewFromGateway` + `RecordAccountPreviewUseCase` + `PreviewSyncScheduler` (JobScheduler); **tes Compose UI & ViewModel belum ditulis** |
 | **L2** - Instrumented | Emulator API 35 + WebView nyata, `androidTest` (`app/src/androidTest`) | `NotifierSmokeTest` **2/2 lulus** dan `GatewayProbeLiveTest` **1/1 lulus** di emulator `muse_api35` dengan akun Muse nyata tersimpan (probe read-only, 30 Des 2026); `T-INS-01..18` dan `T-CACHE-I-01..04` lainnya masih manual/tertunda |
-| **L3** - Manual | Emulator `muse_api35` + akun Muse nyata | Smoke test emulator & update online v1.0.0 → v1.0.1 lulus (29 Des 2026); verifikasi DOM + saldo token realtime lulus (29 Des 2026); audit UI/tombol/fungsi lulus (29 Des 2026); **v1.0.5-dev (30 Des 2026):** notifikasi read-only (izin, FGS monitor, boot receiver, baseline senyap, toggle off), migrasi Room v1→v2, layar sesi Muse layar penuh + Back riwayat WebView, deep link notifikasi cold/warm, menu long-press Beranda (pin/rename/hapus + konfirmasi), EN/terang/gelap/font 1,3 diverifikasi di emulator; **v1.0.6-dev (30 Des 2026):** top bar ringkas + safe area layar sesi, pratinjau Home dari gateway (bukan fallback) + tidak tertimpa DOM `.sr-only`, migrasi Room v2→v3, `PreviewMonitor` foreground & job `5068289` terjadwal, verifikasi metadata DB tanpa membocorkan isi chat (lihat bagian v1.0.6-dev di bawah) — notifikasi pesan masuk nyata end-to-end & pengiriman pesan nyata belum |
+| **L3** - Manual | Emulator `muse_api35` + akun Muse nyata | Smoke test emulator & update online v1.0.0 → v1.0.1 lulus (29 Des 2026); verifikasi DOM + saldo token realtime lulus (29 Des 2026); audit UI/tombol/fungsi lulus (29 Des 2026); **v1.0.5-dev (30 Des 2026):** notifikasi read-only (izin, FGS monitor, boot receiver, baseline senyap, toggle off), migrasi Room v1→v2, layar sesi Muse layar penuh + Back riwayat WebView, deep link notifikasi cold/warm, menu long-press Beranda (pin/rename/hapus + konfirmasi), EN/terang/gelap/font 1,3 diverifikasi di emulator; **v1.0.6-dev (30 Des 2026):** top bar ringkas + safe area layar sesi, pratinjau Home dari gateway (bukan fallback) + tidak tertimpa DOM `.sr-only`, migrasi Room v2→v3, `PreviewMonitor` foreground & job `5068289` terjadwal, verifikasi metadata DB tanpa membocorkan isi chat (lihat bagian v1.0.6-dev di bawah); **v1.0.7-dev (30 Des 2026):** perapian baris Beranda — waktu rata kanan konsisten, garis pembatas antarbaris, chip token pindah ke kanan nama dengan satuan `M`/`B` (terang & gelap, data uji multi-baris sementara lalu DB asli dipulihkan) — notifikasi pesan masuk nyata end-to-end & pengiriman pesan nyata belum |
 
-Jumlah tes otomatis: **430 tes `:app` + 11 tes `:tools:publish` = 441 tes, 0 gagal, 0 error, 0 skip** (JVM). L2: **3/3 lulus** (emulator API 35: `NotifierSmokeTest` 2/2 + `GatewayProbeLiveTest` 1/1 dengan akun nyata).
+Jumlah tes otomatis: **431 tes `:app` + 11 tes `:tools:publish` = 442 tes, 0 gagal, 0 error, 0 skip** (JVM). L2: **3/3 lulus** (emulator API 35: `NotifierSmokeTest` 2/2 + `GatewayProbeLiveTest` 1/1 dengan akun nyata).
 
 ```powershell
 # semua tes JVM
@@ -42,11 +42,11 @@ dengan `--tests "*T-UND-13*"` / dibaca dari laporan.
 
 ## Daftar kelas tes
 
-### `:app` (430 tes)
+### `:app` (431 tes)
 
 | Tes | Jumlah | Isi |
 |---|---:|---|
-| `core.TextingTest` (L0) | 31 | `T-VAL-01..16`, `T-I18N-01..12`, monogram, `cleanText`, `Lang`, `FileSizeFormatter`, `TokenFormatter` (termasuk Long miliaran), `RelativeTimeFormatter` |
+| `core.TextingTest` (L0) | 32 | `T-VAL-01..16`, `T-I18N-01..12`, monogram, `cleanText`, `Lang`, `FileSizeFormatter`, `TokenFormatter` (termasuk Long miliaran + `formatCompact` M/B), `RelativeTimeFormatter` |
 | `data.prefs.PreferencesRepositoryTest` (L1) | 12 | `T-PREF-01..08`, `T-PREF-10` (default, persist, restart, nilai rusak/tidak valid, `Lang`, konkurensi, fallback) + roundtrip internal `usageActionId` lintas restart tanpa mengubah `AppPreferences`; v1.0.5-dev: `notificationsEnabled` default off & roundtrip lintas restart, `notifyCursors` per akun + prune akun terhapus |
 | `data.PurgeExecutorTest` (L1) | 13 | `T-PUR-01..13` (cold start, urutan, kegagalan terisolasi + `StartupGate`, retry, undo membatalkan purge, `needsAttention`, serialisasi, `CancelNewAccount`) |
 | `domain.AccountUseCasesTest` (L1) | 24 | `T-ACC-01..21`, `T-ACC-21b` (`UpdateAccount` rename mengunci `nameLocked`, login cepat tidak menimpa nama), `T-ACC-28`, `T-ACC-29`, immutability quick-login |
@@ -254,6 +254,13 @@ Semua tangkapan layar & dump UI diperiksa; logcat bersih dari `FATAL EXCEPTION`.
 - Eksekusi `PreviewSyncJobService` oleh JobScheduler (job baru terdaftar pending; pemicuan periodik 15 mnt butuh waktu/layanan sistem) dan refresh pratinjau setelah reboot.
 - Keyboard IME nyata pada halaman Muse (inset safeDrawing mencakup IME; verifikasi visual belum diulang dengan mengetik di composer Muse).
 - Rotasi layar pada `ChatScreen` dan perangkat fisik/OEM.
+
+### Perapian baris Beranda (30 Des 2026, v1.0.7-dev, build debug, `muse_api35`)
+
+- **Waktu rata kanan:** `AccountListRow` dan `GroupListRow` memisahkan klaster kiri (nama + tag + chip token) dari teks waktu, sehingga waktu selalu menempel rapi di tepi kanan kolom teks (sebelumnya dua `weight` berebut ruang dan waktu melayang di tengah).
+- **Garis pembatas:** `HomeList` memakai `itemsIndexed` dan menggambar garis 1 dp (`p.line2`) dari tepi kiri kolom teks (86 dp) ke padding kanan 24 dp di antara setiap item akun/grup.
+- **Chip token di kanan nama + satuan M/B:** `TokenChip` memakai `TokenFormatter.formatCompact` (`3,99B`/`3.99B`, `482,43M`/`482.43M`, `1.275` di bawah 1 juta; 2 desimal, nol di belakang dibuang, pembulatan setengah ke atas; locale ID koma / EN titik) dan tetap menyimpan teks penuh sebagai `contentDescription`. Di Beranda chip berada tepat di kanan nama akun; badge unread pindah ke ujung kanan baris pratinjau. Grup memakai format ringkas yang sama.
+- **Verifikasi:** data uji 6 akun sementara disisipkan ke DB emulator untuk memeriksa perataan waktu, garis pembatas, nama panjang (`Video Motion`), dan badge di tema terang + gelap; DB asli (1 akun `Muse`, unread 6, `previewFromGateway=1`) dipulihkan byte-per-byte dan tema gelap dikembalikan. Tes JVM: **431 `:app` + 11 `:tools:publish` = 442 tes lulus, 0 gagal** (termasuk `T-I18N-03c` compact formatter); `assembleDebug` hijau dan APK debug dipasang in-place (`adb install -r -t`).
 
 ## Fixture lintas implementasi (`T-PUB-07`)
 

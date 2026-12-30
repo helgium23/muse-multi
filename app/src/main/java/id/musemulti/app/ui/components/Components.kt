@@ -62,6 +62,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -295,17 +297,19 @@ fun TokenChip(tokens: Long?, lang: Lang, modifier: Modifier = Modifier) {
         tokens < 50L -> p.amberSoft to p.amberInk
         else -> p.chip to p.chipFg
     }
-    val text = TokenFormatter.format(tokens, lang) ?: return
+    val full = TokenFormatter.format(tokens, lang) ?: return
+    val compact = TokenFormatter.formatCompact(tokens, lang) ?: return
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(999.dp))
             .background(bg)
+            .semantics { contentDescription = full }
             .padding(horizontal = 8.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         Icon(Icons.Rounded.Bolt, contentDescription = null, tint = fg, modifier = Modifier.size(12.dp))
-        Text(text, color = fg, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text(compact, color = fg, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
     }
 }
 

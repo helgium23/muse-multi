@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -419,15 +420,15 @@ private fun HomeList(
                 }
             }
         }
-        items(
+        itemsIndexed(
             items = m.items,
-            key = { item ->
+            key = { _, item ->
                 when (item) {
                     is HomeItem.Account -> "a:${item.account.id}"
                     is HomeItem.Group -> "g:${item.summary.id}"
                 }
             },
-        ) { item ->
+        ) { index, item ->
             when (item) {
                 is HomeItem.Account -> AccountListRow(
                     account = item.account,
@@ -442,6 +443,15 @@ private fun HomeList(
                     summary = item.summary,
                     lang = lang,
                     onClick = { callbacks.onOpenGroup(item.summary) },
+                )
+            }
+            if (index < m.items.lastIndex) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 86.dp, end = 24.dp)
+                        .height(1.dp)
+                        .background(p.line2),
                 )
             }
         }
@@ -622,9 +632,9 @@ private fun AccountListRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 80.dp)
+            .heightIn(min = 68.dp)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = 24.dp, vertical = 10.dp),
+            .padding(horizontal = 24.dp, vertical = 12.dp),
         verticalAlignment = Alignment.Top,
     ) {
         AccountAvatar(
@@ -635,73 +645,77 @@ private fun AccountListRow(
             pinned = pinned,
             unread = row.unread,
             alertBadge = hasPermission,
-            modifier = Modifier.padding(top = 2.dp),
+            modifier = Modifier.padding(top = 1.dp),
         )
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = account.name,
-                    color = p.ink,
-                    fontSize = 15.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                if (pinned) {
-                    Spacer(Modifier.width(8.dp))
-                    Tag(strings.pinned, icon = Icons.Rounded.PushPin)
-                }
-                if (account.isNew) {
-                    Spacer(Modifier.width(6.dp))
-                    Tag(strings.isNew, bg = p.blueSoft, fg = p.blueDeep)
-                }
-                Spacer(Modifier.weight(1f))
-                Spacer(Modifier.width(8.dp))
-                Text(row.timeText, color = p.sub, fontSize = 11.5.sp, maxLines = 1)
-            }
-            Spacer(Modifier.height(3.dp))
-            when {
-                row.kind == PreviewKind.PERMISSION && hasPermission -> {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        AlertDot()
-                        Spacer(Modifier.width(5.dp))
-                        Text(
-                            text = row.text,
-                            color = p.amberRow,
-                            fontSize = 13.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = account.name,
+                        color = p.ink,
+                        fontSize = 15.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (account.tokens != null) {
+                        Spacer(Modifier.width(6.dp))
+                        TokenChip(account.tokens, lang)
+                    }
+                    if (pinned) {
+                        Spacer(Modifier.width(6.dp))
+                        Tag(strings.pinned, icon = Icons.Rounded.PushPin)
+                    }
+                    if (account.isNew) {
+                        Spacer(Modifier.width(6.dp))
+                        Tag(strings.isNew, bg = p.blueSoft, fg = p.blueDeep)
                     }
                 }
-                row.expired -> {
+                if (row.timeText.isNotEmpty()) {
+                    Spacer(Modifier.width(8.dp))
                     Text(
-                        text = row.text,
-                        color = p.redRow,
-                        fontSize = 13.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                else -> {
-                    Text(
-                        text = row.text,
+                        text = row.timeText,
                         color = p.sub,
-                        fontSize = 13.sp,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        softWrap = false,
+                        textAlign = TextAlign.End,
                     )
                 }
             }
-            if (account.tokens != null || row.unread > 0) {
-                Spacer(Modifier.height(5.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TokenChip(account.tokens, lang)
-                    Spacer(Modifier.weight(1f))
-                    if (row.unread > 0) UnreadBadge(row.unread)
+            Spacer(Modifier.height(3.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (row.kind == PreviewKind.PERMISSION && hasPermission) {
+                    AlertDot()
+                    Spacer(Modifier.width(5.dp))
+                }
+                Text(
+                    text = row.text,
+                    color = when {
+                        row.kind == PreviewKind.PERMISSION && hasPermission -> p.amberRow
+                        row.expired -> p.redRow
+                        else -> p.sub
+                    },
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (row.unread > 0) {
+                    Spacer(Modifier.width(8.dp))
+                    UnreadBadge(row.unread)
                 }
             }
         }
@@ -715,9 +729,9 @@ private fun GroupListRow(summary: GroupSummary, lang: Lang, onClick: () -> Unit)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 80.dp)
+            .heightIn(min = 68.dp)
             .clickable(onClick = onClick)
-            .padding(horizontal = 24.dp, vertical = 10.dp),
+            .padding(horizontal = 24.dp, vertical = 12.dp),
         verticalAlignment = Alignment.Top,
     ) {
         GroupAvatar(
@@ -726,25 +740,42 @@ private fun GroupListRow(summary: GroupSummary, lang: Lang, onClick: () -> Unit)
             ring = if (summary.hasPendingPermission) AvatarRing.PERMISSION else AvatarRing.NONE,
             unread = summary.unreadTotal,
             alertBadge = summary.hasPendingPermission,
-            modifier = Modifier.padding(top = 2.dp),
+            modifier = Modifier.padding(top = 1.dp),
         )
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = summary.name,
-                    color = p.ink,
-                    fontSize = 15.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                Spacer(Modifier.width(8.dp))
-                Tag(strings.nAccounts(summary.memberCount), icon = Icons.Rounded.Groups)
-                Spacer(Modifier.weight(1f))
-                Spacer(Modifier.width(8.dp))
-                Text(summary.timeText, color = p.sub, fontSize = 11.5.sp, maxLines = 1)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = summary.name,
+                        color = p.ink,
+                        fontSize = 15.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Tag(strings.nAccounts(summary.memberCount), icon = Icons.Rounded.Groups)
+                }
+                if (summary.timeText.isNotEmpty()) {
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = summary.timeText,
+                        color = p.sub,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        softWrap = false,
+                        textAlign = TextAlign.End,
+                    )
+                }
             }
             Spacer(Modifier.height(3.dp))
             if (summary.previewKind == PreviewKind.PERMISSION) {
