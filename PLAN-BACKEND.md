@@ -1,6 +1,6 @@
 # Rencana Backend & Pengujian Mendalam — Muse Multi
 
-> Status: **acuan implementasi & pengujian — diperbarui 30 Desember 2026 untuk v1.0.6-dev** (rilis terakhir: v1.0.5). Dokumen ini melengkapi `PLAN.md` (§4–§8 dan §11.4) dan menjadi acuan kerja untuk seluruh lapisan non-UI ("backend") aplikasi Android Muse Multi beserta pengujian setiap fungsi dan tombol.
+> Status: **acuan implementasi & pengujian — diperbarui 30 Desember 2026 untuk v1.0.6** (rilis terakhir: v1.0.6, versionCode 7). Dokumen ini melengkapi `PLAN.md` (§4–§8 dan §11.4) dan menjadi acuan kerja untuk seluruh lapisan non-UI ("backend") aplikasi Android Muse Multi beserta pengujian setiap fungsi dan tombol.
 > Tanggal awal: 29 Desember 2026 · Lokasi proyek: `G:\Muse apk`
 > **Keputusan pengguna (29 Des 2026):** perangkat uji = **emulator** di PC ini · hosting update = **GitHub Releases** · default §10.3 disetujui (Kunci Aplikasi P1, minSdk 26, Back di Login = batal, lokalisasi semua layar, layar tambahan dibuat di B5, unduhan ber-kredensial via browser eksternal).
 > Isi: §0–§5 (arsitektur, model data, use case, engine WebView Multi-Profile, updater & tooling rilis) · §6 kontrak alur/tiket login/undo/chat/kartu pembaruan · §7 strategi & ID uji backend + checklist manual · §8 matriks kontrol → backend → tes · §9 tahap B0–B7 · §10 keputusan, risiko, konfirmasi pengguna (29 Des 2026), DoD.
