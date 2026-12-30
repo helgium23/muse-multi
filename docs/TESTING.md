@@ -10,7 +10,7 @@ yang sudah lulus, serta pengujian yang belum diotomatiskan.
 | **L0** - JVM murni | JUnit 4 + Truth + `kotlinx-coroutines-test` | Lulus (bagian dari `:app:testDebugUnitTest` dan `:tools:publish:test`), termasuk protokol gateway Noise/Protobuf, parser notifikasi/`PollPlanner`, `AccountWatcher`, `PreviewPicker`/`PreviewSyncer`, dan `MuseScripts` (tanpa scraping `.sr-only`) |
 | **L1** - Android di JVM | Robolectric 4.14.1 (`@Config(sdk = [35])`), Room in-memory, DataStore file sementara, `ShadowJobScheduler`, Compose UI test Tersedia | Lulus untuk use case/domain/data/session + prefs/cursor notifikasi + `nameLocked` + `previewFromGateway` + `RecordAccountPreviewUseCase` + `PreviewSyncScheduler` (JobScheduler); **tes Compose UI & ViewModel belum ditulis** |
 | **L2** - Instrumented | Emulator API 35 + WebView nyata, `androidTest` (`app/src/androidTest`) | `NotifierSmokeTest` **2/2 lulus** dan `GatewayProbeLiveTest` **1/1 lulus** di emulator `muse_api35` dengan akun Muse nyata tersimpan (probe read-only, 30 Des 2026); `T-INS-01..18` dan `T-CACHE-I-01..04` lainnya masih manual/tertunda |
-| **L3** - Manual | Emulator `muse_api35` + akun Muse nyata | Smoke test emulator & update online v1.0.0 → v1.0.1 lulus (29 Des 2026); verifikasi DOM + saldo token realtime lulus (29 Des 2026); audit UI/tombol/fungsi lulus (29 Des 2026); **v1.0.5-dev (30 Des 2026):** notifikasi read-only (izin, FGS monitor, boot receiver, baseline senyap, toggle off), migrasi Room v1→v2, layar sesi Muse layar penuh + Back riwayat WebView, deep link notifikasi cold/warm, menu long-press Beranda (pin/rename/hapus + konfirmasi), EN/terang/gelap/font 1,3 diverifikasi di emulator; **v1.0.6-dev (30 Des 2026):** top bar ringkas + safe area layar sesi, pratinjau Home dari gateway (bukan fallback) + tidak tertimpa DOM `.sr-only`, migrasi Room v2→v3, `PreviewMonitor` foreground & job `5068289` terjadwal, verifikasi metadata DB tanpa membocorkan isi chat (lihat bagian v1.0.6-dev di bawah); **v1.0.7-dev (30 Des 2026):** perapian baris Beranda — waktu rata kanan konsisten, garis pembatas antarbaris, chip token pindah ke kanan nama dengan satuan `M`/`B` (terang & gelap, data uji multi-baris sementara lalu DB asli dipulihkan) — notifikasi pesan masuk nyata end-to-end & pengiriman pesan nyata belum |
+| **L3** - Manual | Emulator `muse_api35` + akun Muse nyata | Smoke test emulator & update online v1.0.0 → v1.0.1 lulus (29 Des 2026); verifikasi DOM + saldo token realtime lulus (29 Des 2026); audit UI/tombol/fungsi lulus (29 Des 2026); **v1.0.5-dev (30 Des 2026):** notifikasi read-only (izin, FGS monitor, boot receiver, baseline senyap, toggle off), migrasi Room v1→v2, layar sesi Muse layar penuh + Back riwayat WebView, deep link notifikasi cold/warm, menu long-press Beranda (pin/rename/hapus + konfirmasi), EN/terang/gelap/font 1,3 diverifikasi di emulator; **v1.0.6-dev (30 Des 2026):** top bar ringkas + safe area layar sesi, pratinjau Home dari gateway (bukan fallback) + tidak tertimpa DOM `.sr-only`, migrasi Room v2→v3, `PreviewMonitor` foreground & job `5068289` terjadwal, verifikasi metadata DB tanpa membocorkan isi chat (lihat bagian v1.0.6-dev di bawah); **v1.0.7 (30 Des 2026):** perapian baris Beranda — waktu rata kanan konsisten, garis pembatas antarbaris, chip token pindah ke kanan nama dengan satuan `M`/`B` (terang & gelap, data uji multi-baris sementara lalu DB asli dipulihkan) — notifikasi pesan masuk nyata end-to-end & pengiriman pesan nyata belum |
 
 Jumlah tes otomatis: **431 tes `:app` + 11 tes `:tools:publish` = 442 tes, 0 gagal, 0 error, 0 skip** (JVM). L2: **3/3 lulus** (emulator API 35: `NotifierSmokeTest` 2/2 + `GatewayProbeLiveTest` 1/1 dengan akun nyata).
 
@@ -255,7 +255,7 @@ Semua tangkapan layar & dump UI diperiksa; logcat bersih dari `FATAL EXCEPTION`.
 - Keyboard IME nyata pada halaman Muse (inset safeDrawing mencakup IME; verifikasi visual belum diulang dengan mengetik di composer Muse).
 - Rotasi layar pada `ChatScreen` dan perangkat fisik/OEM.
 
-### Perapian baris Beranda (30 Des 2026, v1.0.7-dev, build debug, `muse_api35`)
+### Perapian baris Beranda (30 Des 2026, v1.0.7, build debug, `muse_api35`)
 
 - **Waktu rata kanan:** `AccountListRow` dan `GroupListRow` memisahkan klaster kiri (nama + tag + chip token) dari teks waktu, sehingga waktu selalu menempel rapi di tepi kanan kolom teks (sebelumnya dua `weight` berebut ruang dan waktu melayang di tengah).
 - **Garis pembatas:** `HomeList` memakai `itemsIndexed` dan menggambar garis 1 dp (`p.line2`) dari tepi kiri kolom teks (86 dp) ke padding kanan 24 dp di antara setiap item akun/grup.
@@ -450,3 +450,19 @@ lokal `dist/v1.0.6/`, verifikasi manifest terhadap APK hasil unduhan OK (`versio
 `versionName=1.0.6`), dan API releases/latest menunjuk `v1.0.6` (aset `app-release.apk` 4.941.599 B +
 `update.json` 1.141 B, bukan draft/prerelease). Update online dari perangkat belum diuji ulang untuk
 v1.0.6 (emulator dipertahankan memakai build debug berisi sesi nyata).
+
+Rilis **v1.0.7** (versionCode 8, perapian baris Beranda: waktu rata kanan, garis pembatas, chip
+token ringkas M/B di kanan nama, 30 Des 2026) terbit lewat `scripts/release.ps1` (commit rilis
+`abe53ae`, tag `v1.0.7`, GitHub Release
+<https://github.com/helgium23/muse-multi/releases/tag/v1.0.7>, Latest, bukan draft/prerelease): APK
+SHA-256 `AAF14216925648EA319350ADF43ACB1397174031D894F387F94DAD8C1B43746E` (4.957.983 byte),
+`update.json` SHA-256 `1113181A0C539CD40ACBC1D4049EF91A06540ABDC4253B51E80B15F6B17CF4D5` (997 byte,
+`versionCode=8`, `versionName=1.0.7`, `minSupportedVersionCode=1`, `mandatory=false`, `apkUrl` ke tag
+`v1.0.7`, 5 changelog). Pipeline menjalankan ulang tes JVM (431 `:app` + 11 `:tools:publish` = 442 tes,
+0 gagal), build release R8 bertanda tangan keystore rilis (`apksigner` v2 valid, sertifikat SHA-256
+`99b83dbf...a692f`), `publish sign` + `publish verify` OK. Aset `latest/download/update.json` dan
+`download/v1.0.7/app-release.apk` diunduh ulang dari GitHub: ukuran & SHA-256 sama dengan arsip lokal
+`dist/v1.0.7/`, verifikasi manifest terhadap APK hasil unduhan OK (`versionCode=8`,
+`versionName=1.0.7`), dan API releases/latest menunjuk `v1.0.7` (aset `app-release.apk` 4.957.983 B +
+`update.json` 997 B, bukan draft/prerelease). Update online dari perangkat belum diuji ulang untuk
+v1.0.7 (emulator dipertahankan memakai build debug berisi sesi nyata).

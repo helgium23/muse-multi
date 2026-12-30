@@ -7,7 +7,7 @@ dengan manifest bertanda tangan Ed25519.
 
 - **Application ID:** `id.musemulti.app`
 - **Repo GitHub (publik):** <https://github.com/helgium23/muse-multi> · **Rilis terbaru:** <https://github.com/helgium23/muse-multi/releases/latest>
-- **Rilis:** `1.0.0` (`versionCode 1`) → `1.0.1` (`2`) → `1.0.2` (`3`) → `1.0.3` (`4`, saldo token realtime) → `1.0.4` (`5`, perbaikan audit UI/tombol/fungsi) → `1.0.5` (`6`, notifikasi realtime read-only, sesi Muse layar penuh, menu akun long-press) → `1.0.6` (`7`, top bar ringkas + safe area layar sesi, pratinjau Home selalu realtime)
+- **Rilis:** `1.0.0` (`versionCode 1`) → `1.0.1` (`2`) → `1.0.2` (`3`) → `1.0.3` (`4`, saldo token realtime) → `1.0.4` (`5`, perbaikan audit UI/tombol/fungsi) → `1.0.5` (`6`, notifikasi realtime read-only, sesi Muse layar penuh, menu akun long-press) → `1.0.6` (`7`, top bar ringkas + safe area layar sesi, pratinjau Home selalu realtime) → `1.0.7` (`8`, waktu rata kanan, garis pembatas, chip token ringkas M/B di kanan nama)
 - **Android:** minSdk 26, compileSdk/targetSdk 35
 - **Bahasa UI:** Indonesia dan Inggris (berganti langsung di Pengaturan)
 - **Spesifikasi lengkap:** [`PLAN-BACKEND.md`](PLAN-BACKEND.md) (§0–§10) dan [`PLAN.md`](PLAN.md)
@@ -107,7 +107,7 @@ MockWebServer staging). Release build mematikan flag tersebut.
 ```
 
 Status terakhir: **431 tes `:app` + 11 tes `:tools:publish` = 442 tes lulus, 0 gagal** (30 Des 2026,
-v1.0.7-dev). L2 di emulator: `NotifierSmokeTest` 2/2 + `GatewayProbeLiveTest` 1/1 lulus. Audit UI,
+v1.0.7). L2 di emulator: `NotifierSmokeTest` 2/2 + `GatewayProbeLiveTest` 1/1 lulus. Audit UI,
 tombol, dan fungsi (29 Des 2026) memperbaiki sejumlah temuan (state updater, validasi per-field, undo
 `isNew`, retry login, tombol sibuk, aksesibilitas); rincian di [`docs/TESTING.md`](docs/TESTING.md). Rincian per kelas,
 pemetaan ID tes ke `PLAN-BACKEND.md`, batasan, dan rencana L2/L3 ada di [`docs/TESTING.md`](docs/TESTING.md).
@@ -217,7 +217,7 @@ di build debug.
 | B0 Spyke & persiapan emulator | Selesai untuk emulator (`muse_api35`, WebView 124.0.6367.219, `MULTI_PROFILE` didukung); DOM `muse.ai` nyata terverifikasi 29 Des 2026 untuk shell "hatch" → selector v2 (lihat `docs/SPIKE-REPORT.md` §4) |
 | B1–B5 | Selesai: scaffold, backend, engine sesi, updater, UI lengkap; build & smoke test emulator lulus |
 | B6 Tes L0/L1 + tool publish | Selesai: 442 tes lulus (431 `:app` + 11 `:tools:publish`), termasuk gateway Noise, parser/watcher notifikasi, `nameLocked`, `previewFromGateway`/`RecordAccountPreview`/`PreviewSyncScheduler`, `TokenFormatter.formatCompact` M/B; L2 `NotifierSmokeTest` 2/2 + `GatewayProbeLiveTest` 1/1 lulus di emulator dengan akun Muse nyata; sisa `T-INS-*`, tes Compose UI, `T-PERF-01` belum |
-| B7 Rilis | Sebagian: repo GitHub publik <https://github.com/helgium23/muse-multi>, keystore rilis + kunci update (folder `kunci/`), signingConfig, URL & kunci publik update, skrip rilis, GitHub Releases (v1.0.0 baseline, v1.0.1, v1.0.2, v1.0.3 saldo token realtime, v1.0.4 perbaikan audit UI/tombol/fungsi, v1.0.5 notifikasi realtime read-only + sesi Muse layar penuh + menu akun long-press, v1.0.6 top bar ringkas + safe area layar sesi + pratinjau Home selalu realtime), update online v1.0.0 → v1.0.1 terbukti di emulator (cek otomatis, unduh, verifikasi, izin, pasang), dan DOM akun Muse nyata terverifikasi (deteksi login, ekstraksi pratinjau, saldo token realtime, kontrak skrip izin/komposer). Belum: notifikasi pesan masuk nyata end-to-end, pengiriman chat nyata, login Meta popup/SSO, staging OEM, sisa L2 `T-INS-*`/`T-CACHE-I-*`, tes Compose UI, pemasangan OTA v1.0.6 di emulator |
+| B7 Rilis | Sebagian: repo GitHub publik <https://github.com/helgium23/muse-multi>, keystore rilis + kunci update (folder `kunci/`), signingConfig, URL & kunci publik update, skrip rilis, GitHub Releases (v1.0.0 baseline, v1.0.1, v1.0.2, v1.0.3 saldo token realtime, v1.0.4 perbaikan audit UI/tombol/fungsi, v1.0.5 notifikasi realtime read-only + sesi Muse layar penuh + menu akun long-press, v1.0.6 top bar ringkas + safe area layar sesi + pratinjau Home selalu realtime, v1.0.7 perapian baris Beranda: waktu rata kanan + garis pembatas + chip token ringkas M/B di kanan nama), update online v1.0.0 → v1.0.1 terbukti di emulator (cek otomatis, unduh, verifikasi, izin, pasang), dan DOM akun Muse nyata terverifikasi (deteksi login, ekstraksi pratinjau, saldo token realtime, kontrak skrip izin/komposer). Belum: notifikasi pesan masuk nyata end-to-end, pengiriman chat nyata, login Meta popup/SSO, staging OEM, sisa L2 `T-INS-*`/`T-CACHE-I-*`, tes Compose UI, pemasangan OTA v1.0.7 di emulator |
 
 Riwayat git ada di branch `main` (repo publik di atas); folder `kunci/` dan `dist/` tidak di-commit.
 

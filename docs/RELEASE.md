@@ -147,13 +147,14 @@ Status 30 Des 2026: rilis **v1.0.0** (baseline, versionCode 1), **v1.0.1** (vers
 **v1.0.3** (versionCode 4, saldo token realtime via `fetchSubscriptionAction`), **v1.0.4**
 (versionCode 5, perbaikan audit UI/tombol/fungsi), **v1.0.5** (versionCode 6, notifikasi pesan
 realtime read-only, sesi Muse layar penuh, menu akun long-press Beranda), dan **v1.0.6** (versionCode 7,
-top bar ringkas + safe area layar sesi Muse, pratinjau pesan terakhir Beranda selalu realtime) sudah
-terbit lewat `scripts/release.ps1`. Update online v1.0.0 → v1.0.1 sudah diverifikasi end-to-end di
+top bar ringkas + safe area layar sesi Muse, pratinjau pesan terakhir Beranda selalu realtime), dan
+**v1.0.7** (versionCode 8, perapian baris Beranda: waktu rata kanan, garis pembatas, chip token ringkas
+M/B di kanan nama akun) sudah terbit lewat `scripts/release.ps1`. Update online v1.0.0 → v1.0.1 sudah diverifikasi end-to-end di
 emulator `muse_api35` (cek otomatis, unduh, verifikasi SHA-256, izin pemasangan, pasang) — detail di
-`docs/TESTING.md`. Untuk v1.0.2, v1.0.3, v1.0.4, v1.0.5, dan v1.0.6, aset rilis dan `update.json` di
+`docs/TESTING.md`. Untuk v1.0.2, v1.0.3, v1.0.4, v1.0.5, v1.0.6, dan v1.0.7, aset rilis dan `update.json` di
 URL `latest` sudah dicek cocok dengan arsip lokal (`dist/v1.0.2/`, `dist/v1.0.3/`, `dist/v1.0.4/`,
-`dist/v1.0.5/`, `dist/v1.0.6/`; verifikasi unduhan ulang URL `latest` juga dilakukan untuk v1.0.5 dan
-v1.0.6):
+`dist/v1.0.5/`, `dist/v1.0.6/`, `dist/v1.0.7/`; verifikasi unduhan ulang URL `latest` juga dilakukan untuk v1.0.5,
+v1.0.6, dan v1.0.7):
 
 | Rilis | versionCode | APK SHA-256 | `update.json` SHA-256 | Ukuran APK |
 |---|---:|---|---|---:|
@@ -161,8 +162,9 @@ v1.0.6):
 | v1.0.4 | 5 | `817616DFD0E473854A955DEFDE940C25301B2FA27DD4B89BFE285AEA77FA67CA` | `6AD70ACAE2406219C2B2B436BDF4D7EBDF8B1856454A3D51C8DD52670E18E686` | 4.877.659 B |
 | v1.0.5 | 6 | `175D35C985EE2DAD87F5AC61B1B3A11CEF7056E894C900005B28D9D4B88FAD49` | `AEECCD3CEACE300D57F90F3F73FF10A49672D9222F127437638A129042989C1E` | 4.941.531 B |
 | v1.0.6 | 7 | `FF27A72C78793EED6F7CBFA0314F3C18DDFAB6FF81FB3A87EBCD697B3F573F89` | `50E35AFF822725DAE85FBC1D57D7E7B6E2D560E2470BB30EC62E3121E129E1B9` | 4.941.599 B |
+| v1.0.7 | 8 | `AAF14216925648EA319350ADF43ACB1397174031D894F387F94DAD8C1B43746E` | `1113181A0C539CD40ACBC1D4049EF91A06540ABDC4253B51E80B15F6B17CF4D5` | 4.957.983 B |
 
-Pemasangan update daring v1.0.1 → v1.0.2/v1.0.3/v1.0.4/v1.0.5/v1.0.6 belum diulang di emulator karena
+Pemasangan update daring v1.0.1 → v1.0.2/v1.0.3/v1.0.4/v1.0.5/v1.0.6/v1.0.7 belum diulang di emulator karena
 emulator dipertahankan memakai build debug berisi sesi Muse nyata untuk verifikasi DOM. Perbaikan audit
 pada v1.0.4 mencakup state updater & lembar wajib, validasi per-field, retry login, undo `isNew`, guard
 sibuk, serta aksesibilitas/inset (lihat `docs/TESTING.md`). v1.0.5 membawa notifikasi pesan realtime
@@ -172,7 +174,9 @@ Beranda; detail verifikasinya di `docs/TESTING.md`. v1.0.6 memperbaiki dua temua
 ringkas (kembali + nama akun) + `WindowInsets.safeDrawing` di layar sesi, dan pratinjau pesan terakhir
 Beranda yang selalu realtime dari gateway read-only (foreground monitor + JobScheduler 15 menit saat
 notifikasi OFF), Room v3 `previewFromGateway`, serta penghapusan scraping `.sr-only`; detailnya di
-`docs/TESTING.md`.
+`docs/TESTING.md`. v1.0.7 merapikan baris Beranda: waktu relatif rata kanan konsisten, garis pembatas
+1 dp antarbaris, chip total token di kanan nama akun dengan satuan `M`/`B` (`TokenFormatter.formatCompact`
+— `3,99B`, `482,43M`, di bawah 1 juta tetap `1.275`), badge unread di ujung kanan baris pratinjau.
 
 ### 5.1 Rilis cepat dengan `scripts/release.ps1`
 
